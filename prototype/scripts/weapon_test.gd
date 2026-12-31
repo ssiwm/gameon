@@ -2393,15 +2393,15 @@ func _t_condition_jams() -> void:
 	var clean_info := "brak panelu"
 	if wui != null:
 		wui.open()
-		wui._start_clean(Weapons.M83)
-		wui.tick_clean(ctime * 0.5)
+		wui._v_service._start_clean(Weapons.M83)
+		wui._v_service.tick_clean(ctime * 0.5)
 		var half: float = Profile.condition("m83")
-		wui._stop_clean()                                     # przerwane (np. odejście od ławy) — stan bez zmian
-		wui.tick_clean(ctime)
+		wui._v_service._stop_clean()                                     # przerwane (np. odejście od ławy) — stan bez zmian
+		wui._v_service.tick_clean(ctime)
 		var stopped: float = Profile.condition("m83")
-		wui._start_clean(Weapons.M83)
-		wui.tick_clean(ctime * 0.6)
-		wui.tick_clean(ctime * 0.6)
+		wui._v_service._start_clean(Weapons.M83)
+		wui._v_service.tick_clean(ctime * 0.6)
+		wui._v_service.tick_clean(ctime * 0.6)
 		clean_info = "w połowie %.0f, po przerwaniu %.0f, na końcu %.0f, bank %d → %d" % [half, stopped, Profile.condition("m83"), bank0, Scrap.bank]
 		clean_ok = half == 55.0 and stopped == 55.0 and Profile.condition("m83") == 100.0 and Scrap.bank == bank0 and wui._clean_w == -1
 		wui.close()
@@ -2480,13 +2480,13 @@ func _t_maintenance() -> void:
 		var had_lr := Scrap.is_unlocked(Weapons.LR7)
 		Scrap.unlocked[Weapons.LR7] = true
 		wui.open("service")
-		var svc: Array = wui._options(Weapons.M83).map(func(o: Dictionary) -> String: return String(o["id"]))
-		var svc_lr: Array = wui._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"]))
+		var svc: Array = wui._v_bench._options(Weapons.M83).map(func(o: Dictionary) -> String: return String(o["id"]))
+		var svc_lr: Array = wui._v_bench._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"]))
 		var tabs_vis: int = wui._page_btns.filter(func(b: Button) -> bool: return b.visible).size()
 		var title: String = wui._title.text
 		wui.close()
 		wui.open("bench")
-		var bench_svc: int = wui._options(Weapons.M83).filter(func(o: Dictionary) -> bool: return String(o["slot"]) == "service").size()
+		var bench_svc: int = wui._v_bench._options(Weapons.M83).filter(func(o: Dictionary) -> bool: return String(o["slot"]) == "service").size()
 		wui.close()
 		if not had_lr:
 			Scrap.unlocked.erase(Weapons.LR7)
@@ -2865,7 +2865,7 @@ func _t_ammo_calibers() -> void:
 		var kinds: Array = wui._supply_kinds()
 		wui._sup_sel = kinds.find("ammo_slug")
 		wui._refresh()
-		var press_n: int = wui._sup_list().size()
+		var press_n: int = wui._v_supply._sup_list().size()
 		var press_page: int = wui._page
 		var slug_row := ""
 		for b: Button in wui._v_supply.press_rows.get_children():
@@ -2877,12 +2877,12 @@ func _t_ammo_calibers() -> void:
 		wui.close()
 		# stół pirotechniczny (1.7.355): granaty, miny, ładunki i 40 mm (od PYRO_CLARITY_PLAN.md tylko z WRATH-4); ława — same narzędzia
 		wui.open("pyro")
-		var pyro_kinds: Array = wui._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
+		var pyro_kinds: Array = wui._v_supply._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
 		wui.close()
 		wui.open("bench")
 		wui._set_page(1)
 		wui._refresh()
-		var bench_kinds: Array = wui._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
+		var bench_kinds: Array = wui._v_supply._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
 		var bench_vis: Array = wui._sup_tiles.filter(func(t: Control) -> bool: return t != null and t.visible)
 		ui_info += ", pirotechnika %s, ława %s" % [str(pyro_kinds), str(bench_kinds)]
 		ui_ok = ui_ok and pyro_kinds.has("frag") and pyro_kinds.has("mine") and pyro_kinds.has("charge") and not pyro_kinds.has("ammo_slug")
@@ -3133,8 +3133,8 @@ func _t_research() -> void:
 	var ui_info := "brak panelu"
 	if wui != null:
 		wui.open("lab")
-		var lr: Array = wui._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"]))
-		var m83: Array = wui._options(Weapons.M83)
+		var lr: Array = wui._v_bench._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"]))
+		var m83: Array = wui._v_bench._options(Weapons.M83)
 		var title: String = wui._title.text
 		wui.close()
 		ui_info = "LR-7 %s, M-83 %d, tytuł %s" % [str(lr), m83.size(), title]
@@ -3144,12 +3144,12 @@ func _t_research() -> void:
 		var res_b: Array = Scrap.research.duplicate()
 		Scrap.research = ["lr7_diffuser"]                         # soczewka już wykonana (tokarka wyżej)
 		wui.open("lab")
-		wui._select(wui.LIST.find(Weapons.LR7))
+		wui._v_bench._select(wui.LIST.find(Weapons.LR7))
 		var rows: Array = wui._d_tiers.get_children().filter(func(n: Node) -> bool: return n is Button).map(func(n: Node) -> String: return String((n as Button).text))
 		var board_ok: bool = wui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [Scrap.samples, 1, Scrap.LAB_SLOTS] 			and rows.any(func(t: String) -> bool: return t.contains(tr(String(Parts.get_part("lr7_diffuser")["name"]))) and t.contains(Upgrades.tag("lr7_diffuser")))      # E2: etap ze słownika `Upgrades` („W badaniu”)
 		var loc0 := TranslationServer.get_locale()
 		TranslationServer.set_locale("pl")                       # odmiana: 1 próbka / 2 próbki / 5 próbek (dawniej „5 próbki”)
-		var plural_ok: bool = wui._samples_text(1) == "1 próbka" and wui._samples_text(2) == "2 próbki" and wui._samples_text(5) == "5 próbek"
+		var plural_ok: bool = wui._v_lab._samples_text(1) == "1 próbka" and wui._v_lab._samples_text(2) == "2 próbki" and wui._v_lab._samples_text(5) == "5 próbek"
 		TranslationServer.set_locale(loc0)
 		wui.close()
 		Scrap.research = res_b
@@ -3184,8 +3184,8 @@ func _t_research() -> void:
 		var no_mix: bool = wui._v_bench._lathe_ops(Weapons.MACZETA, false).is_empty() and wui._v_bench._lathe_ops(Weapons.LR7, true).is_empty()
 		if not lr7_had:
 			Scrap.unlocked.erase(Weapons.LR7)
-		wui._start_clean(Weapons.MACZETA)
-		wui.tick_clean(st + 0.1)
+		wui._v_service._start_clean(Weapons.MACZETA)
+		wui._v_service.tick_clean(st + 0.1)
 		lt_info = "maczeta %s, LR-7 %d części, ostrze po szlifierce %.0f %%" % [str(lm), ll.size(), Profile.edge_of("maczeta")]
 		lt_ok = lm == ["sharpen"] and ll.size() == Parts.of("lr7").size() and no_mix and Profile.edge_of("maczeta") == 100.0
 		wui.close()
@@ -4464,8 +4464,8 @@ func _net_shop_phase() -> void:
 	await wait(0.4)                              # replikacja pozycji do hosta
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	ui.open("bench")
-	ui._select(0)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_rpk40"}))
+	ui._v_bench._select(0)
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_rpk40"}))
 	var fit_before := Profile.fit_code(Weapons.M83)
 	ui._act()
 	ui._act()                                  # UI blokuje duplikat przed odpowiedzią z prawdziwego hosta

@@ -1,11 +1,10 @@
-extends RefCounted
+extends "res://scripts/stations/station_view.gd"
 ## Szafka osobista (ST-07). Od LOCKER_CLARITY_PLAN.md K1–K2 karta jak prasa i pirotechnika: papierowa KSIĄŻECZKA WOJSKOWA z boku,
 ## zakładki teczki PERKI / WYGLĄD (TAB), nagłówek w jednej linii (kryptonim, P1, poziom z cienkim paskiem, następne odblokowanie), wiersz
 ## na slot i na perk z jednym stanem, pod listą jedno zdanie roli i skutek formularzem; WYGLĄD — podgląd 3D, trzy stroje, sylwetka i kolor,
 ## „tylko kosmetyka” raz w stopce. W świecie (station_state3d.gd, K3) naszywki założonych perków na rzepie drzwi, nieśmiertelnik i wybrany
 ## strój z przodu — etykiety nad nimi rysuje `sync_world` (jak ława Z5).
-## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1). Stan wyboru (`_perk_sel`, `_perk_slot`, `_look_sel`, `_look_pal`) zostaje w panelu,
-## tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
+## Stan wyboru (`_perk_sel`, `_perk_slot`, `_look_sel`, `_look_pal`) trzyma panel (`ui`).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const PerkIcon := preload("res://scripts/perk_icon.gd")
@@ -71,10 +70,6 @@ var _world_btns: Array = []
 var _world_lines: Array = []
 var _world_sig := ""
 
-var ui                                   ## panel stanowisk (workshop_ui.gd)
-
-func _init(panel: Control) -> void:
-	ui = panel
 
 # ---------------------------------------------------------------- budowa
 
@@ -101,7 +96,7 @@ func _column(page: int, inner: Control) -> HBoxContainer:
 	col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	body.add_child(col)
 	col.add_child(_tab_row(page))
-	var paper: PanelContainer = ui._paper(inner)
+	var paper: PanelContainer = ui._v_fx._paper(inner)
 	paper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_child(paper)
 	if page == 2:
@@ -183,12 +178,12 @@ func _build_perks() -> HBoxContainer:
 	next_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	next_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(next_label)
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	for si in 2:
 		var b := _row(_pick_slot.bind(si))
 		v.add_child(b)
 		slot_rows.append(b)
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	for i in Perks.ORDER.size():
 		var b := _row(_select_perk.bind(i), ICON_W + 4.0)
 		var ic := PerkIcon.new()
@@ -204,7 +199,7 @@ func _build_perks() -> HBoxContainer:
 		v.add_child(b)
 		perk_rows.append(b)
 	ui._perk_tiles = perk_rows                                 # testy, efekt udanej operacji (card_fx.gd)
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	role = UiTheme.ink("", 8)
 	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	role.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
@@ -217,7 +212,7 @@ func _build_perks() -> HBoxContainer:
 	ui._p_action = Button.new()
 	ui._p_action.focus_mode = Control.FOCUS_NONE
 	ui._p_action.add_theme_font_size_override("font_size", 10)
-	ui._p_action.pressed.connect(ui._act_perk)                # przez panel: zapisuje pierwszą akcję (R5)
+	ui._p_action.pressed.connect(_act_perk)
 	v.add_child(ui._p_action)                                 # workshop_ui przenosi go do paska akcji pod kartką
 	return _column(2, v)
 
@@ -235,13 +230,13 @@ func _build_look() -> HBoxContainer:
 	look_box.add_child(look_view)
 	ui._l_view = look_view
 	ui._l_box = look_box
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	for o in Look.OUTFITS.size():
 		var b := _row(_select_outfit.bind(o))
 		v.add_child(b)
 		outfit_rows.append(b)
 	ui._look_tiles = outfit_rows                               # efekt udanej operacji (card_fx.gd), testy
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	var build := HBoxContainer.new()
 	build.add_theme_constant_override("separation", 6)
 	var bcap := Widgets.Pen.typed("BUILD", 8, UiTheme.INK_MUTED)
@@ -294,7 +289,7 @@ func _build_look() -> HBoxContainer:
 	var brow := _acc_row("PACK", _step_back)
 	back_val = brow[1]
 	v.add_child(brow[0])
-	v.add_child(ui._paper_rule())
+	v.add_child(Widgets.paper_rule())
 	look_text = UiTheme.ink("", 8)
 	look_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	look_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
@@ -307,7 +302,7 @@ func _build_look() -> HBoxContainer:
 	ui._l_action = Button.new()
 	ui._l_action.focus_mode = Control.FOCUS_NONE
 	ui._l_action.add_theme_font_size_override("font_size", 10)
-	ui._l_action.pressed.connect(ui._act_look)                # przez panel: zapisuje pierwszą akcję (R5)
+	ui._l_action.pressed.connect(_act_look)
 	v.add_child(ui._l_action)
 	return _column(3, v)
 
@@ -437,11 +432,12 @@ func perk_key(event: InputEvent) -> bool:
 	return false
 
 func _act_look() -> void:
+	ui._note_act()
 	var c := _selected_look()
 	if Profile.look == c:
 		ui._say(tr("Already wearing %s.") % tr(Look.display_name(c)), UiTheme.MUTED)
 	elif Profile.set_look(c):
-		ui._success_fx(-4.0, false)
+		ui._v_fx._success_fx(-4.0, false)
 		ui._station_sound("hanger", 1, -4.0)                 # I6: zmiana stroju — brzęk wieszaka w szafce
 		ui._say(tr("%s (%s) equipped.") % [tr(Look.display_name(c)), tr(Look.gender_id(c).capitalize())], UiTheme.OK)
 	else:
@@ -459,6 +455,7 @@ func _perk_slot_of(id: String) -> int:
 
 ## Akcja na wybranym perku: zdejmij (jeśli założony) albo załóż w wybranym slocie.
 func _act_perk() -> void:
+	ui._note_act()
 	var id := String(Perks.ORDER[ui._perk_sel])
 	var have := _perk_slot_of(id)
 	if have >= 0:
@@ -474,7 +471,7 @@ func _act_perk() -> void:
 		return
 	if Profile.equip(ui._perk_slot, id):
 		ui._say(tr("%s equipped in slot %d.") % [tr(Perks.display_name(id)), ui._perk_slot + 1], UiTheme.OK)
-		ui._success_fx()
+		ui._v_fx._success_fx()
 
 ## Czy [ENTER] coś zrobi na zakładce PERKI (D4, D9): zdjąć założony albo założyć odblokowany w otwartym slocie.
 func perk_can_act() -> bool:

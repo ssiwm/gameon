@@ -8,6 +8,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const LookPrep := preload("res://scripts/look_prep.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 ## Pasek na papierowej karcie (stan broni, zużycie części): ślad, wypełnienie i opcjonalna kreska granicy (np. do ilu czyszczenie przywróci stan).
 class PaperBar extends Control:
@@ -609,6 +610,73 @@ class FormHead extends HBoxContainer:
 ## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
 ## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
 ## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
+# ---------------------------------------------------------------- wspólne kawałki karty
+
+## Cienka kreska między częściami karty; `paper_rule` — ta sama na kartce.
+static func rule(col := UiTheme.LINE2) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = col
+	r.custom_minimum_size = Vector2(0, 1)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+static func paper_rule() -> ColorRect:
+	return rule(UiTheme.PAPER_EDGE)
+
+## Tytuł na kartce: krój nagłówków, atrament, bez obrysu.
+static func ink_heading() -> Label:
+	var l := UiTheme.heading("", 16, UiTheme.INK)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
+
+## Stan dźwigni akcji (StationKit.action_boxes): `st` "ready" / "wait" / "busy" / "collect" ("" — z `disabled`), `price` > złomu = brak złomu.
+## Wygląd nakłada `dress_action`, raz na koniec odświeżenia karty.
+static func act_state(b: Button, st: String, price: int) -> void:
+	b.set_meta("st", st)
+	b.set_meta("price", price)
+
+static func dress_action(b: Button) -> void:
+	var st := String(b.get_meta("st", ""))
+	if st == "":
+		st = "wait" if b.disabled else "ready"
+	if st == "busy":
+		st = "wait"
+	if st == "ready" and (b.disabled or (int(b.get_meta("price", 0)) > Scrap.bank and Scrap.enabled())):
+		st = "broke" if int(b.get_meta("price", 0)) > Scrap.bank else "wait"
+	if String(b.get_meta("dressed", "")) == st:
+		return
+	b.set_meta("dressed", st)
+	var boxes := StationKit.action_boxes(st)
+	for k in ["normal", "hover", "pressed", "disabled", "focus"]:
+		b.add_theme_stylebox_override(k, boxes[k])
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		b.add_theme_color_override(c, boxes["fg"])
+	b.add_theme_constant_override("outline_size", 0)
+
+## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
+static func scrap_progress(b: Button, frac: float) -> void:
+	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
+	if bar == null:
+		if frac < 0.0:
+			return
+		bar = ColorRect.new()
+		bar.name = "ScrapProgress"
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.color = UiTheme.ACCENT
+		b.add_child(bar)
+	bar.visible = frac >= 0.0
+	if bar.visible:
+		bar.anchor_left = 0.0
+		bar.anchor_top = 1.0
+		bar.anchor_bottom = 1.0
+		bar.anchor_right = clampf(frac, 0.0, 1.0)
+		bar.offset_left = 2.0
+		bar.offset_right = 0.0
+		bar.offset_top = -4.0
+		bar.offset_bottom = -2.0
+
+# ---------------------------------------------------------------- etykiety nad modelem w świecie
+
 const LABEL_FONT := 15                       ## rozmiar napisu etykiety nad modelem (nakładka bez skali karty)
 const LABEL_LINE := Color(0.77, 0.69, 0.44, 0.65)
 const LABEL_PIN := Color(0.93, 0.69, 0.3)

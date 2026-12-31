@@ -154,9 +154,9 @@ func _browse() -> void:
 	await _wait(0.5)
 	_ui.open("bench")
 	for i in _ui.LIST.size():
-		_ui._select(i)
-		for opt in _ui._options(int(_ui.LIST[i])).size():
-			_ui._pick_opt(opt)
+		_ui._v_bench._select(i)
+		for opt in _ui._v_bench._options(int(_ui.LIST[i])).size():
+			_ui._v_bench._pick_opt(opt)
 			for f in 240:                                 # model wybranej części i tekstury 4K broni w imadle dochodzą z tła
 				await process_frame
 				_note()

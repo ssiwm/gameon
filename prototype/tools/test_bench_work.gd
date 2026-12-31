@@ -260,21 +260,21 @@ func _profile() -> void:
 func _bench() -> void:
 	await _station("workshop", "bench")
 	var m83: int = _ui.LIST.find(_weapons.M83)
-	_ui._select(m83)
+	_ui._v_bench._select(m83)
 	await _quiet()
 	var card = _ui._workbench
 	var lists: Array = [card._slot_rows, card._part_rows, card._chip_rows, card._summary_rows, card._spot_rows, card._rack_rows]
-	var ops: Array = _ui._options(_weapons.M83)
-	await _walk("ława, części M-83", range(ops.size()).map(func(i: int) -> Callable: return _ui._pick_opt.bind(i)), lists)
-	await _walk("ława, gniazda M-83", range(_ui._v_bench._bench_slots().size()).map(func(_i: int) -> Callable: return _ui._move_slot.bind(1)), lists)
+	var ops: Array = _ui._v_bench._options(_weapons.M83)
+	await _walk("ława, części M-83", range(ops.size()).map(func(i: int) -> Callable: return _ui._v_bench._pick_opt.bind(i)), lists)
+	await _walk("ława, gniazda M-83", range(_ui._v_bench._bench_slots().size()).map(func(_i: int) -> Callable: return _ui._v_bench._move_slot.bind(1)), lists)
 	card._toggle_details()                                       # „Wszystkie parametry”: tabela zamiast słupków
-	await _walk("ława, wszystkie parametry M-83", range(ops.size()).map(func(i: int) -> Callable: return _ui._pick_opt.bind(i)), lists)
+	await _walk("ława, wszystkie parametry M-83", range(ops.size()).map(func(i: int) -> Callable: return _ui._v_bench._pick_opt.bind(i)), lists)
 	card._toggle_details()
 	# złom drużyny: kolega kupił część, która stoi na otwartej karcie
 	var slot := ""
 	for op: Dictionary in ops:
 		if String(op["id"]) != "" and not String(op["slot"]) in ["preset", "service"] and not _scrap.has_part(String(op["id"])) and not _scrap.is_lab_part(String(op["id"])):
-			_ui._pick_opt(ops.find(op))
+			_ui._v_bench._pick_opt(ops.find(op))
 			slot = String(op["id"])
 			break
 	await _frames(3)
@@ -310,7 +310,7 @@ func _bench() -> void:
 			_in_vise.clear()
 			var old: Node3D = state.bench_gun_node()
 			var absent: bool = not _guns._scenes.has(_guns.DIR + "gun_%s.glb" % key)
-			_ui._select(i)
+			_ui._v_bench._select(i)
 			var held := ""
 			if absent:
 				cold += 1
@@ -389,13 +389,13 @@ func _put(from: Dictionary, what: Variant, on: bool) -> void:
 	_scrap.changed.emit()
 
 func _supplies() -> Array:
-	return _ui._sup_list().map(func(i: int) -> Callable: return _ui._select_supply.bind(i))
+	return _ui._v_supply._sup_list().map(func(i: int) -> Callable: return _ui._v_supply._select_supply.bind(i))
 
 func _opts() -> Array:
-	return range(_ui._options(int(_ui.LIST[_ui._sel])).size()).map(func(i: int) -> Callable: return _ui._pick_opt.bind(i))
+	return range(_ui._v_bench._options(int(_ui.LIST[_ui._sel])).size()).map(func(i: int) -> Callable: return _ui._v_bench._pick_opt.bind(i))
 
 func _tabs() -> Array:
-	return _ui._arms_list().map(func(i: int) -> Callable: return _ui._select.bind(i))
+	return _ui._v_bench._arms_list().map(func(i: int) -> Callable: return _ui._v_bench._select.bind(i))
 
 func _stations() -> void:
 	var arms = _ui._v_bench
@@ -403,10 +403,10 @@ func _stations() -> void:
 	await _station("service_bench", "service")
 	var tags: RefCounted = _ui._v_service._label_rows
 	await _walk("konserwacja, bronie", _tabs(), [arms.panel_rows, tags])
-	_ui._select(_ui.LIST.find(_weapons.M83))
+	_ui._v_bench._select(_ui.LIST.find(_weapons.M83))
 	await _walk("konserwacja, czynności M-83", _opts(), [arms.panel_rows, tags])
 	var jobs: Array = _ui._d_panel.get_children().filter(func(n: Node) -> bool: return n.has_signal("gui_input") and "job" in n)
-	var ops: Array = _ui._options(_weapons.M83)
+	var ops: Array = _ui._v_bench._options(_weapons.M83)
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -429,7 +429,7 @@ func _stations() -> void:
 	var lists: Array = [arms.tier_rows, arms.stat_rows, arms.panel_rows, _ui._v_lab._label_rows]
 	for mode in ["lab", "lathe"]:
 		await _station(mode + "_bench", mode)
-		_ui._select(_ui.LIST.find(_weapons.LR7))
+		_ui._v_bench._select(_ui.LIST.find(_weapons.LR7))
 		var name := "pracownia" if mode == "lab" else "tokarka"
 		await _walk(name + ", części LR-7", _opts(), lists)
 		await _clicks(name, _ui._d_tiers, "opt", func() -> int: return _ui._opt)
@@ -672,7 +672,7 @@ func _measures(body: GDScript, hulls: GDScript) -> Array:
 
 func _locker() -> void:
 	await _station("locker_station", "locker", 2)
-	await _walk("szafka, perki", range(_ui._perk_tiles.size()).map(func(i: int) -> Callable: return _ui._select_perk.bind(i)), [_ui._v_locker.effect_rows, _ui._v_locker._label_rows])
+	await _walk("szafka, perki", range(_ui._perk_tiles.size()).map(func(i: int) -> Callable: return _ui._v_locker._select_perk.bind(i)), [_ui._v_locker.effect_rows, _ui._v_locker._label_rows])
 	_ui._set_page(3)
 	await _quiet()
 	var view: Control = null
@@ -724,7 +724,7 @@ func _locker() -> void:
 				stuck.append(path)
 	_ok(extras >= 4 and late.is_empty() and stuck.is_empty(), "szafka: %d dodatków wczytanych w tle, do tego czasu stoi poprzedni %s %s" % [extras, late, stuck])
 	await _walk("szafka, stroje", range(looks).map(func(o: int) -> Callable: return _ui._v_locker._select_outfit.bind(o)), [_ui._v_locker._label_rows])
-	await _walk("szafka, kolory", range(4).map(func(i: int) -> Callable: return _ui._select_palette.bind(i)), [])
+	await _walk("szafka, kolory", range(4).map(func(i: int) -> Callable: return _ui._v_locker._select_palette.bind(i)), [])
 
 ## Zapisane obrysy broni i punkty gniazd zgadzają się z modelami (tools/bake_gun_points.gd).
 func _baked() -> void:

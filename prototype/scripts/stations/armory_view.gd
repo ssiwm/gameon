@@ -77,7 +77,7 @@ func _init() -> void:
 	rows = VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 1)
 	v.add_child(rows)
-	v.add_child(_paper_rule())
+	v.add_child(Widgets.paper_rule())
 	var nl := HBoxContainer.new()
 	nl.add_theme_constant_override("separation", 8)
 	name_label = Widgets.Pen.typed("", 14)
@@ -141,13 +141,6 @@ func _action_button() -> Button:
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return b
-
-func _paper_rule() -> ColorRect:
-	var r := ColorRect.new()
-	r.color = UiTheme.PAPER_EDGE
-	r.custom_minimum_size = Vector2(0, 1)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
 
 static func dress_action(b: Button, st: String) -> void:
 	if String(b.get_meta("dressed", "")) == st:

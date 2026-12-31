@@ -1,9 +1,6 @@
-extends RefCounted
+extends "res://scripts/stations/station_view.gd"
 ## Zakładka ARMS (WORKSHOP_IMMERSION_PLAN.md R0.3): ława rusznikarza (GunsmithPanel — gniazda, części, zestawy) i kartka broni wspólna dla
-## konserwacji, pracowni i tokarki (MODE_PAGES — strona 0) z porównaniem i papierowymi wierszami.
-## Wydzielone z workshop_ui.gd bez zmiany zachowania, jak widoki z 1.7.420: stan panelu (etykiety, wybór) zostaje
-## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. Po funkcje, z których korzysta panel, inne widoki albo testy,
-## panel sięga funkcjami o tych samych nazwach.
+## konserwacji, pracowni i tokarki (MODE_PAGES — strona 0) z porównaniem i papierowymi wierszami. Stan i kontrolki kartki trzyma panel (`ui`).
 
 const Actions := preload("res://scripts/actions.gd")
 const Ammo := preload("res://scripts/ammo.gd")
@@ -24,13 +21,9 @@ const RowPool := preload("res://scripts/stations/row_pool.gd")
 const LATHE_BARS := 3                    ## tokarka (L2): tyle słupków „teraz → po” na karcie zlecenia
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 
-var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 var panel_rows: RowPool                  ## wiersze `ui._d_panel`: czynności konserwacji albo droga części (pracownia, tokarka)
 var stat_rows: RowPool                   ## wiersze `ui._d_stats`: tabela albo słupki „teraz → po”
 var tier_rows: RowPool                   ## wiersze `ui._d_tiers`: części tokarki i pracowni
-
-func _init(panel: Control) -> void:
-	ui = panel
 
 ## Kartka broni konserwacji, pracowni i tokarki (ława ma `_workbench`). Kolejność jest jedna: nagłówek druku, nazwa broni, linijka akt
 ## (pracownia), wiersze części, droga na korku (pracownia) albo rysunek części (tokarka), czynności albo zdanie, „teraz → po”, opis i geody.
@@ -41,7 +34,7 @@ func _build_detail() -> Control:
 	v.add_theme_constant_override("separation", 4)
 	ui._arms_detail = v
 	ui._v_service.build_head(v)
-	ui._d_title = _ink_heading()
+	ui._d_title = Widgets.ink_heading()
 	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(ui._d_title)
 	ui._redacted = LabArt.Redacted.new()
@@ -68,7 +61,7 @@ func _build_detail() -> Control:
 	ui._d_stats.add_theme_constant_override("v_separation", 1)
 	v.add_child(ui._d_stats)
 	stat_rows = RowPool.new(ui._d_stats)
-	v.add_child(_paper_rule())
+	v.add_child(Widgets.paper_rule())
 	ui._d_text = UiTheme.ink("", 8)
 	ui._d_text.add_theme_font_override("font", UiTheme.whisper_font())      # opis maszynopisem, jak reszta druku
 	ui._d_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -144,9 +137,9 @@ func _fit_build(w: int, key: String, bi: int) -> void:
 		ui._say(tr("Fitted set %s.") % String(info["name"]), UiTheme.OK)
 	else:
 		ui._say(tr("Fitted what the squad has · target: %s") % Upgrades.part_name(String(missing[0])), UiTheme.OK)
-	ui._success_fx(-6.0, false)
+	ui._v_fx._success_fx(-6.0, false)
 	if Profile.fit_code(w) != before:
-		ui._present_committed(w, before)
+		_present_committed(w, before)
 	else:
 		ui._refresh()
 
@@ -326,7 +319,7 @@ func _first_part_opt() -> int:
 		return -1
 	var ops := _options(int(ui.LIST[ui._sel]))
 	if ui._mode == "service":                                # stół konserwacji: kursor od razu na tym, co zalecane
-		var adv = ui._service_advice(int(ui.LIST[ui._sel]))
+		var adv = StationKit.service_advice(int(ui.LIST[ui._sel]))
 		for i in ops.size():
 			if not adv.is_empty() and String(ops[i]["id"]) == String(adv["id"]):
 				return i
@@ -347,7 +340,7 @@ func _save_preset() -> void:
 	if String(o["slot"]) != "preset" or build_index(o) >= 0:
 		return
 	Profile.save_preset(String(Weapons.def(w).key), int(o["id"]))
-	ui._success_fx(-6.0)
+	ui._v_fx._success_fx(-6.0)
 	ui._say(tr("Current fit saved as set %d.") % (int(o["id"]) + 1), UiTheme.OK)
 	ui._refresh()
 
@@ -356,10 +349,10 @@ func _refresh_detail(w: int) -> void:
 	# dla nikogo (ok. 16 ms na każdą zmianę części)
 	var listed: bool = ui._mode != "bench"
 	if listed:
-		ui._service_skin()
+		ui._v_service._service_skin()
 	ui._v_service.sync_tabs()
 	ui._action.disabled = false
-	_act_state(ui._action, "", 0)
+	Widgets.act_state(ui._action, "", 0)
 	var base: RefCounted = Weapons.base_def(w)
 	var key := String(base.key)
 	var unlocked := Scrap.is_unlocked(w)
@@ -426,9 +419,9 @@ func _refresh_detail(w: int) -> void:
 	stat_rows.end()
 	panel_rows.begin()
 	if jobs:
-		ui._fill_service_panel(base, cur)
+		ui._v_service._fill_service_panel(base, cur)
 	elif (ui._mode == "lab" or ui._mode == "lathe") and not o.is_empty() and String(o["slot"]) != "service":
-		ui._fill_lab_chain(key, String(o["slot"]), String(o["id"]))
+		ui._v_lab._fill_lab_chain(key, String(o["slot"]), String(o["id"]))
 	panel_rows.end()
 	# wiersze części tokarki i pracowni (L2): gniazdo stoi w wierszu, stan jednym słowem etapu. Lista innych stanowisk jest schowana.
 	tier_rows.begin()
@@ -468,13 +461,13 @@ func _refresh_detail(w: int) -> void:
 	# przycisk akcji
 	if not unlocked and Scrap.is_later(w):
 		ui._action.text = "Reward for the Leech" if Scrap.is_gated(w) else "Available in a later zone"
-		_act_state(ui._action, "wait", 0)
+		Widgets.act_state(ui._action, "wait", 0)
 	elif not unlocked:
 		ui._action.text = tr("Buy it at the workshop bench") if ui._mode in ["service", "lab", "lathe"] else tr("Buy  ·  %d scrap") % Scrap.price_of(w)
-		_act_state(ui._action, "wait" if ui._mode in ["service", "lab", "lathe"] else "ready", 0 if ui._mode in ["service", "lab", "lathe"] else Scrap.price_of(w))
+		Widgets.act_state(ui._action, "wait" if ui._mode in ["service", "lab", "lathe"] else "ready", 0 if ui._mode in ["service", "lab", "lathe"] else Scrap.price_of(w))
 	elif o.is_empty():
 		ui._action.text = tr("Nothing to service") if ui._mode == "service" else (tr("Nothing to research — not a special weapon") if ui._mode == "lab" else (tr("Nothing for the lathe") if ui._mode == "lathe" else "No parts for this weapon"))
-		_act_state(ui._action, "wait", 0)
+		Widgets.act_state(ui._action, "wait", 0)
 	elif build_index(o) >= 0:
 		var binfo := Upgrades.build_info(key, build_index(o))
 		var bmiss: Array = binfo["missing"]
@@ -483,10 +476,10 @@ func _refresh_detail(w: int) -> void:
 			ui._action.disabled = true
 		elif bmiss.is_empty():
 			ui._action.text = tr("Fit set %s") % String(binfo["name"])
-			_act_state(ui._action, "ready", 0)
+			Widgets.act_state(ui._action, "ready", 0)
 		else:
 			ui._action.text = tr("Fit what you have · target: %s") % Upgrades.short_name(String(bmiss[0]))
-			_act_state(ui._action, "ready", 0)
+			Widgets.act_state(ui._action, "ready", 0)
 	elif String(o["slot"]) == "preset":
 		var api := int(o["id"])
 		if Profile.preset(key, api).is_empty():
@@ -499,17 +492,17 @@ func _refresh_detail(w: int) -> void:
 		var stime := Profile.sharpen_time(key)
 		if ui._clean_w == w:
 			ui._action.text = tr("Sharpening…  %d%%  (again to stop)") % int(100.0 * ui._clean_t / maxf(0.01, ui._clean_total))
-			_act_state(ui._action, "busy", 0)
+			Widgets.act_state(ui._action, "busy", 0)
 		else:
 			ui._action.text = tr("Sharpen  ·  %d s") % ceili(stime) if stime > 0.0 else tr("Already sharp")
-			_act_state(ui._action, "wait" if stime <= 0.0 else "ready", 0)
+			Widgets.act_state(ui._action, "wait" if stime <= 0.0 else "ready", 0)
 	elif String(o["slot"]) == "service" and String(o["id"]) in Profile.WEAR_PARTS:
 		# skutek wymiany w liczbach (lufa: rozrzut, sprężyny: granica czyszczenia); poniżej progu przycisk wygaszony z progiem
 		var sid2 := String(o["id"])
 		var pw2 := Profile.part_wear(key, sid2)
 		if not Profile.service_due(key, sid2):
 			ui._action.text = tr("Like new") if pw2 < 0.5 else tr("Still serviceable  ·  replace from %d%% wear") % int(Profile.SERVICE_DUE)
-			_act_state(ui._action, "wait", 0)
+			Widgets.act_state(ui._action, "wait", 0)
 			ui._action.disabled = true
 		else:
 			# K3: skutek stoi w wierszu czynności — przycisk mówi, co zrobi i ile kosztuje; przy braku złomu ile brakuje (pasek: `present`)
@@ -518,37 +511,37 @@ func _refresh_detail(w: int) -> void:
 				ui._action.text = (tr("Replace barrel  ·  %d scrap  ·  %d missing") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap  ·  %d missing")) % [cost2, cost2 - Scrap.bank]
 			else:
 				ui._action.text = (tr("Replace barrel  ·  %d scrap") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap")) % cost2
-			_act_state(ui._action, "ready", cost2)
+			Widgets.act_state(ui._action, "ready", cost2)
 	elif String(o["slot"]) == "service":
 		var ctime := Profile.clean_time(key)
 		if ui._clean_w == w:
 			ui._action.text = tr("Cleaning…  %d%%  (again to stop)") % int(100.0 * ui._clean_t / maxf(0.01, ui._clean_total))
-			_act_state(ui._action, "busy", 0)
+			Widgets.act_state(ui._action, "busy", 0)
 		else:
 			ui._action.text = tr("Clean  ·  %d s") % ceili(ctime) if ctime > 0.0 else tr("Already clean")
-			_act_state(ui._action, "wait" if ctime <= 0.0 else "ready", 0)
+			Widgets.act_state(ui._action, "wait" if ctime <= 0.0 else "ready", 0)
 	else:
 		var id2 := String(o["id"])
 		if ui._mode == "lathe":
 			if Scrap.has_part(id2):
 				ui._action.text = tr("Made  ·  fit it at the bench")
-				_act_state(ui._action, "wait", 0)
+				Widgets.act_state(ui._action, "wait", 0)
 			elif Scrap.lathe.has(id2):
 				ui._action.text = tr("On the lathe  ·  ready after the mission")
-				_act_state(ui._action, "wait", 0)                  # L2: mówi to pieczątka PRZYJĘTO i wiersz części — bez przycisku
+				Widgets.act_state(ui._action, "wait", 0)                  # L2: mówi to pieczątka PRZYJĘTO i wiersz części — bez przycisku
 			elif Scrap.chain_has(id2) or Scrap.research.has(id2):
 				var qs := Upgrades.state(id2)                        # E3: zlecenie łączone w toku — tokarka weźmie schemat sama
 				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(int(qs["stage"])), String(qs["next"])]
-				_act_state(ui._action, "wait", 0)
+				Widgets.act_state(ui._action, "wait", 0)
 			elif not Scrap.schematics.has(id2):
 				ui._action.text = tr("No schematic  ·  order it at the lab")
-				_act_state(ui._action, "wait", 0)
+				Widgets.act_state(ui._action, "wait", 0)
 			elif Scrap.lathe.size() >= Scrap.LATHE_SLOTS:
 				ui._action.text = tr("Queue for the lathe  ·  %d scrap") % Scrap.machine_price(id2)      # E3: pełna tokarka — kolejka opłacona z góry
-				_act_state(ui._action, "ready", Scrap.machine_price(id2))
+				Widgets.act_state(ui._action, "ready", Scrap.machine_price(id2))
 			else:
 				ui._action.text = tr("Machine  ·  %d scrap  ·  ready after the mission") % Scrap.machine_price(id2)
-				_act_state(ui._action, "ready", Scrap.machine_price(id2))
+				Widgets.act_state(ui._action, "ready", Scrap.machine_price(id2))
 		elif ui._mode == "lab":
 			# E3 (UPGRADES_CLARITY_PLAN.md P3, D3): jedno zlecenie całości — badanie i toczenie płacone raz, część po dwóch misjach; poza
 			# etapem DO ZLECENIA przycisk mówi etap i następny krok ze słownika (P1: bez przycisku, mówi to wiersz części i taca w świecie)
@@ -556,31 +549,31 @@ func _refresh_detail(w: int) -> void:
 			var lst := int(ls["stage"])
 			if lst == Upgrades.Stage.ORDER and Scrap.research.size() >= Scrap.LAB_SLOTS:
 				ui._action.text = tr_n("The lab is busy  ·  %d project per mission", "The lab is busy  ·  %d projects per mission", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS
-				_act_state(ui._action, "busy", 0)
+				Widgets.act_state(ui._action, "busy", 0)
 			elif lst == Upgrades.Stage.ORDER:
 				ui._action.text = tr("Order the part  ·  %s") % Upgrades.cost_text(Upgrades.total_cost(id2))
-				_act_state(ui._action, "ready", int(ls["scrap"]))
+				Widgets.act_state(ui._action, "ready", int(ls["scrap"]))
 			else:
 				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(lst), String(ls["next"])]
-				_act_state(ui._action, "wait", 0)
+				Widgets.act_state(ui._action, "wait", 0)
 		elif id2 != "" and not Scrap.has_part(id2) and Scrap.is_lab_part(id2) and not Scrap.found.has(id2):
 			ui._action.text = tr("Research it at the lab")
-			_act_state(ui._action, "wait", 0)
+			Widgets.act_state(ui._action, "wait", 0)
 		elif id2 != "" and not Scrap.has_part(id2):
 			ui._action.text = tr("Buy part  ·  %d scrap") % Scrap.part_cost(id2)
-			_act_state(ui._action, "ready", Scrap.part_cost(id2))
+			Widgets.act_state(ui._action, "ready", Scrap.part_cost(id2))
 		elif Profile.fitted(key, String(o["slot"])) == id2:
 			ui._action.text = "Fitted"
-			_act_state(ui._action, "wait", 0)
+			Widgets.act_state(ui._action, "wait", 0)
 		else:
 			ui._action.text = "Fit to my gun" if id2 != "" else "Fit the factory part"
 	ui._action.modulate.a = 1.0                          # _present_bench chowa przycisk przy zamontowanej części (C2)
-	_scrap_progress(ui._action, -1.0)                    # i pokazuje postęp złomu przy brakującym (C3)
+	Widgets.scrap_progress(ui._action, -1.0)                    # i pokazuje postęp złomu przy brakującym (C3)
 	ui._v_service.present(w)                             # konserwacja: sprawna broń — pieczątka bez przycisku (SERVICE_CLARITY_PLAN.md K2)
 	if ui._mode == "bench":
 		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
 	if listed:
-		ui._dress_lab_lathe(w, o)
+		ui._v_lab._dress_lab_lathe(w, o)
 	ui._card.reset_size()
 
 func _bench_slots() -> Array:
@@ -598,7 +591,7 @@ func _pick_slot(slot: String) -> void:
 	var fitted := Profile.fitted(key, slot)
 	for i in ops.size():
 		if String(ops[i]["slot"]) == slot and (slot == "preset" or String(ops[i]["id"]) == fitted):
-			ui._pick_opt(i)
+			_pick_opt(i)
 			return
 
 func _move_slot(direction: int) -> void:
@@ -704,7 +697,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	ui._action.disabled = pending or (unlocked and selected.is_empty()) or (not unlocked and (Scrap.is_later(w) or Scrap.bank < Scrap.price_of(w)))
 	if pending:
 		ui._action.text = tr("Waiting for confirmation…")
-		_act_state(ui._action, "busy", 0)
+		Widgets.act_state(ui._action, "busy", 0)
 	elif unlocked and selected.is_empty():
 		ui._action.text = tr("Inspecting · choose a slot or a part")
 	elif unlocked and String(selected.get("slot", "")) != "preset":
@@ -716,11 +709,11 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 			else:
 				var cost := Scrap.part_cost(id)
 				ui._action.text = tr("Unlock & fit · %d scrap") % cost
-				_act_state(ui._action, "ready", cost)
+				Widgets.act_state(ui._action, "ready", cost)
 				ui._action.disabled = Scrap.bank < cost
 				if ui._action.disabled and Scrap.enabled():               # C3: cel zamiast martwego przycisku — ile brakuje i pasek postępu
 					ui._action.text = tr("Unlock & fit · %d scrap · %d missing") % [cost, cost - Scrap.bank]
-					_scrap_progress(ui._action, float(Scrap.bank) / float(maxi(cost, 1)))
+					Widgets.scrap_progress(ui._action, float(Scrap.bank) / float(maxi(cost, 1)))
 		else:
 			ui._action.disabled = Profile.fitted(key, String(selected["slot"])) == id
 			# C2: przy zamontowanej części bez przycisku „Zamontowana” (mówi to pieczątka w zamówieniu); miejsce zostaje — karta nie skacze
@@ -844,28 +837,6 @@ static func _lead(desc: String) -> String:
 	var dot := desc.find(". ")
 	return desc.substr(0, dot + 1) if dot > 0 else desc
 
-## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
-func _scrap_progress(b: Button, frac: float) -> void:
-	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
-	if bar == null:
-		if frac < 0.0:
-			return
-		bar = ColorRect.new()
-		bar.name = "ScrapProgress"
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar.color = UiTheme.ACCENT
-		b.add_child(bar)
-	bar.visible = frac >= 0.0
-	if bar.visible:
-		bar.anchor_left = 0.0
-		bar.anchor_top = 1.0
-		bar.anchor_bottom = 1.0
-		bar.anchor_right = clampf(frac, 0.0, 1.0)
-		bar.offset_left = 2.0
-		bar.offset_right = 0.0
-		bar.offset_top = -4.0
-		bar.offset_bottom = -2.0
-
 ## Kolor jest pomocniczy: korzyści i kompromisy mają również podpis. Mieszane zmiany pozostają neutralne.
 func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
 	for field in ui.PART_METRICS:
@@ -901,81 +872,6 @@ func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
 		return int(signf(a + b)) if a * b >= 0 else 0
 	return 0
 
-## Stan dźwigni akcji (StationKit.action_boxes): `st` "ready" / "wait" / "busy" / "collect" ("" — z `disabled`), `price` > złomu = brak złomu.
-func _act_state(b: Button, st: String, price: int) -> void:
-	b.set_meta("st", st)
-	b.set_meta("price", price)
-
-func _dress_action(b: Button) -> void:
-	var st := String(b.get_meta("st", ""))
-	if st == "":
-		st = "wait" if b.disabled else "ready"
-	if st == "busy":
-		st = "wait"
-	if st == "ready" and (b.disabled or (int(b.get_meta("price", 0)) > Scrap.bank and Scrap.enabled())):
-		st = "broke" if int(b.get_meta("price", 0)) > Scrap.bank else "wait"
-	if String(b.get_meta("dressed", "")) == st:
-		return
-	b.set_meta("dressed", st)
-	var boxes := StationKit.action_boxes(st)
-	for k in ["normal", "hover", "pressed", "disabled", "focus"]:
-		b.add_theme_stylebox_override(k, boxes[k])
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
-		b.add_theme_color_override(c, boxes["fg"])
-	b.add_theme_constant_override("outline_size", 0)
-
-## Kolumna szczegółów na papierze (jak karta ławy): marginesy karty, napisy atramentem (UiTheme.ink).
-func _paper(inner: Control) -> PanelContainer:
-	var paper := PanelContainer.new()
-	paper.add_theme_stylebox_override("panel", UiTheme.paper_box())
-	paper.add_child(inner)
-	var stamp := StationKit.Stamp.new()                  # pieczątka skutku akcji (nakładka, nie zmienia układu)
-	paper.add_child(stamp)
-	paper.set_meta("stamp", stamp)
-	ui._papers.append(paper)
-	return paper
-
-## Pieczątka na widocznej karcie po udanej operacji stanowiska (ZAMÓWIONO, WYDANO, ZBADANO…).
-func _stamp(text := "") -> void:
-	for p in ui._papers:
-		var pc := p as PanelContainer
-		if pc.is_visible_in_tree():
-			var st := pc.get_meta("stamp") as StationKit.Stamp
-			_place_stamp(st)
-			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
-			return
-
-## Miejsce pieczątki: konserwacja — w linii zalecenia nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
-func _place_stamp(st: StationKit.Stamp) -> void:
-	st.place = Callable()
-	st.top = 26.0
-	st.font_size = {"service": 16, "lab": 12, "lathe": 12, "press": 12}.get(ui._mode, 15)
-	st.tilt = -5.0 if ui._mode in ["service", "lab", "lathe", "press"] else -9.0
-	if ui._mode in ["lab", "lathe"]:
-		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
-	elif ui._mode == "press":                                      # PRESS_CLARITY_PLAN.md P1: w wierszu nazwy kalibru (pod nagłówkiem druku)
-		st.place = func() -> float: return (ui._s_title.get_global_rect().get_center().y - st.global_position.y) / maxf(0.01, st.get_global_transform().get_scale().y)
-	elif ui._mode == "service":
-		st.place = func() -> float:
-			for c in ui._d_panel.get_children():                     # K2: w linii zalecenia (pusta przy sprawnej broni)
-				if c.has_meta("advice") and c.is_visible_in_tree():
-					return ui._d_panel.position.y + (c as Control).position.y + (c as Control).size.y * 0.5
-			var g = ui._jobs.get("clean", ui._jobs.get("sharpen"))
-			return ui._d_panel.position.y + (g as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
-
-func _paper_rule() -> ColorRect:
-	var r := ColorRect.new()
-	r.color = UiTheme.PAPER_EDGE
-	r.custom_minimum_size = Vector2(0, 1)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
-
-## Tytuł karty na papierze: krój nagłówków, atrament, bez obrysu.
-func _ink_heading() -> Label:
-	var l := UiTheme.heading("", 16, UiTheme.INK)
-	l.add_theme_constant_override("outline_size", 0)
-	return l
-
 ## Stan części w wierszu listy (E2, `Upgrades.tag`): [tekst, kolor] — ten sam na ławie, w pracowni i przy tokarce; fabryczna — zamontowana
 ## albo nic.
 func _stage_tail(key: String, slot: String, id: String) -> Array:
@@ -1006,21 +902,14 @@ func _new_tier() -> Button:
 	return b
 
 func _pick_tier(b: Button) -> void:
-	ui._pick_opt(int(b.get_meta("opt")))
+	_pick_opt(int(b.get_meta("opt")))
 
 func _new_more() -> Label:
 	return Widgets.Pen.typed("", 7, UiTheme.INK_MUTED) if ui._mode == "lab" else UiTheme.ink("", 7, UiTheme.INK_MUTED)
 
-func _rule() -> ColorRect:
-	var r := ColorRect.new()
-	r.color = UiTheme.LINE2
-	r.custom_minimum_size = Vector2(0, 1)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
-
 func _move_opt(d: int) -> void:
 	if ui._mode == "bench":
-		var ops = ui._options(int(ui.LIST[ui._sel]))
+		var ops = _options(int(ui.LIST[ui._sel]))
 		var indices: Array = []
 		for i in ops.size():
 			if String(ops[i]["slot"]) == ui._bench_slot:
@@ -1028,7 +917,7 @@ func _move_opt(d: int) -> void:
 		if not indices.is_empty():
 			_pick_opt(int(indices[posmod(indices.find(ui._opt) + d, indices.size())]))
 		return
-	var n = ui._options(int(ui.LIST[ui._sel])).size()
+	var n = _options(int(ui.LIST[ui._sel])).size()
 	if n == 0:
 		return
 	ui._opt = posmod(ui._opt + d, n)
@@ -1037,7 +926,7 @@ func _move_opt(d: int) -> void:
 	_reveal_option()
 
 func _pick_opt(i: int) -> void:
-	var ops = ui._options(int(ui.LIST[ui._sel]))
+	var ops = _options(int(ui.LIST[ui._sel]))
 	if i < 0 or i >= ops.size():
 		return
 	if i != ui._opt:
@@ -1077,12 +966,12 @@ func _move(d: int) -> void:
 	var n := int(choices[next])
 	if n < 0 or n >= ui.LIST.size():
 		return
-	ui._stop_clean()
+	ui._v_service._stop_clean()
 	ui._sel = n
 	ui._selection_revision += 1
 	ui._bench_slot = ""
 	(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
-	ui._opt = ui._first_part_opt()
+	ui._opt = _first_part_opt()
 	Audio.play("ui_click", Audio.BUS_UI, -14.0)
 	ui._refresh()
 
@@ -1091,12 +980,12 @@ func _select(i: int) -> void:
 		return
 	if i != ui._sel:
 		Audio.play("ui_click", Audio.BUS_UI, -14.0)
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		ui._sel = i
 		ui._selection_revision += 1
 		ui._bench_slot = ""
 		(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
-		ui._opt = ui._first_part_opt()
+		ui._opt = _first_part_opt()
 		ui._refresh()
 		ui.soften(ui._workbench._middle if ui._mode == "bench" else ui._arms_detail)     # miękkie przejście do nowej broni
 		return
@@ -1107,7 +996,7 @@ func _arms_list() -> Array:
 	var out: Array = []
 	for i in ui.LIST.size():
 		var w := int(ui.LIST[i])
-		if ui._mode == "bench" or ui._mode == "locker" or not ui._options(w).is_empty():
+		if ui._mode == "bench" or ui._mode == "locker" or not _options(w).is_empty():
 			out.append(i)
 	return out
 
@@ -1115,7 +1004,7 @@ func _initial_selection() -> int:
 	var choices := _arms_list()
 	if choices.is_empty():
 		return 0
-	if ui._first_pick() != "" and choices.has(ui.LIST.find(Weapons.M83)):
+	if _first_pick() != "" and choices.has(ui.LIST.find(Weapons.M83)):
 		return ui.LIST.find(Weapons.M83)
 	var jobs: Array = Scrap.lathe if ui._mode == "lathe" else (Scrap.research if ui._mode == "lab" else [])
 	if ui._mode == "lathe" and jobs.is_empty():
@@ -1150,7 +1039,7 @@ func _act() -> void:
 			ui._buying = w
 			Scrap.request_buy(w)
 		return
-	var ops = ui._options(w)
+	var ops = _options(w)
 	if ops.is_empty():
 		return
 	if ui._mode == "bench" and ui._opt < 0:
@@ -1164,16 +1053,16 @@ func _act() -> void:
 	if String(o["slot"]) == "preset":
 		var pi := int(o["id"])
 		if Profile.preset(key, pi).is_empty():
-			ui._save_preset()
+			_save_preset()
 		elif Profile.is_preset_fitted(key, pi):
 			ui._say(tr("Set %d is already fitted.") % (pi + 1), UiTheme.MUTED)
 		else:
 			var before := Profile.fit_code(w)
 			var skipped := Profile.load_preset(key, pi)
-			ui._success_fx(-6.0, false)
+			ui._v_fx._success_fx(-6.0, false)
 			ui._say((tr("Fitted set %d.") % (pi + 1)) if skipped == 0 else (tr("Fitted set %d — %d parts the squad no longer has stay as they were.") % [pi + 1, skipped]),
 				UiTheme.OK if skipped == 0 else UiTheme.MUTED)
-			ui._present_committed(w, before)
+			_present_committed(w, before)
 		return
 	if String(o["slot"]) == "service" and id in Profile.WEAR_PARTS:
 		if not Profile.service_due(key, id):
@@ -1183,7 +1072,7 @@ func _act() -> void:
 		return
 	if String(o["slot"]) == "service":
 		if ui._clean_w == w:
-			ui._stop_clean()
+			ui._v_service._stop_clean()
 			ui._say(tr("Cleaning stopped."), UiTheme.MUTED)
 			ui._refresh()
 		elif id == "sharpen" and Profile.sharpen_time(key) <= 0.0:
@@ -1191,7 +1080,7 @@ func _act() -> void:
 		elif id != "sharpen" and Profile.clean_time(key) <= 0.0:
 			ui._say(tr("Already clean."), UiTheme.MUTED)
 		else:
-			ui._start_clean(w)
+			ui._v_service._start_clean(w)
 		return
 	if ui._mode == "lathe" and String(o["slot"]) != "service":
 		if Scrap.has_part(id):
@@ -1229,9 +1118,9 @@ func _act() -> void:
 	elif Profile.fitted(key, String(o["slot"])) != id:
 		var before := Profile.fit_code(w)
 		Profile.set_fit(key, String(o["slot"]), id)
-		ui._success_fx(-6.0, false)
+		ui._v_fx._success_fx(-6.0, false)
 		ui._say(tr("Fitted: %s.") % (tr(Parts.get_part(id)["name"]) if id != "" else tr("factory part")), UiTheme.OK)
-		ui._present_committed(w, before)
+		_present_committed(w, before)
 
 func _on_result(w: int, ok: bool, reason: String) -> void:
 	if ui._buying == w:
@@ -1248,7 +1137,7 @@ func _on_result(w: int, ok: bool, reason: String) -> void:
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s unlocked — take it from the rack.") % name, UiTheme.OK)
-			ui._success_fx()
+			ui._v_fx._success_fx()
 		"poor":
 			ui._drum.broke()
 			ui._say(tr("Not enough scrap (%d needed).") % Scrap.price_of(w), UiTheme.DANGER)
@@ -1278,7 +1167,7 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s unlocked for the squad and fitted to your gun.") % nm, UiTheme.OK)
-			ui._success_fx(-4.0, false)
+			ui._v_fx._success_fx(-4.0, false)
 		"poor":
 			ui._drum.broke()
 			ui._say(tr("Not enough scrap (%d needed).") % Scrap.part_cost(id), UiTheme.DANGER)
@@ -1289,7 +1178,7 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 		_:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	if ok and not context.is_empty() and int(context["session"]) == ui._session and int(context["revision"]) == ui._selection_revision and int(ui.LIST[ui._sel]) == int(context["w"]):
-		ui._present_committed(int(context["w"]), int(context["fit"]))
+		_present_committed(int(context["w"]), int(context["fit"]))
 	else:
 		ui._refresh()
 
@@ -1307,7 +1196,7 @@ func hint(pad: bool) -> String:
 
 ## Zakładka ARMS: kartka broni pod zakładkami teczki (konserwacja, pracownia, tokarka), ława rusznikarza i wspólny przycisk akcji pod nimi.
 func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
-	ui._arms_paper = ui._paper(ui._build_detail())
+	ui._arms_paper = ui._v_fx._paper(_build_detail())
 	ui._arms_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
@@ -1319,11 +1208,11 @@ func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
 	ui._workbench.custom_minimum_size = Vector2(440, 240)
 	root.add_child(ui._workbench)
 	ui._workbench.visible = false
-	ui._workbench.weapon_selected.connect(ui._select)
-	ui._workbench.slot_selected.connect(ui._pick_slot)
-	ui._workbench.option_selected.connect(ui._pick_opt)
+	ui._workbench.weapon_selected.connect(_select)
+	ui._workbench.slot_selected.connect(_pick_slot)
+	ui._workbench.option_selected.connect(_pick_opt)
 	ui._workbench.inspect_requested.connect(ui._inspect)
-	ui._workbench.save_requested.connect(ui._save_current_preset)
+	ui._workbench.save_requested.connect(_save_current_preset)
 	ui._action = Button.new()
 	ui._action.focus_mode = Control.FOCUS_NONE
 	ui._action.add_theme_font_size_override("font_size", 10)

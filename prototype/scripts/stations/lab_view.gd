@@ -1,7 +1,6 @@
-extends RefCounted
+extends "res://scripts/stations/station_view.gd"
 ## Pracownia i tokarka (ST-05, ST-06): akta i droga części na korku, rysunek części na karcie tokarki, geody, etykiety w świecie.
-## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1 — podział na widoki stanowisk). Stan panelu (kafle, etykiety, wybór) zostaje
-## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
+## Kartkę broni buduje i odświeża bench_view.gd, tu są jej części pracowni i tokarki.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -16,7 +15,6 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
 
-var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 const LATHE_STATS := 3                   ## tokarka i pracownia: tyle wierszy tabeli przy części bez podglądu (bench_view.gd `_refresh_detail`)
 ## Dedykowane linijki akt Lab 3 (LORE.md §8.4): klucz broni → klucz tłumaczenia (font whisper_font — bez cyrylicy).
 const LAB_FILES := {
@@ -40,9 +38,6 @@ var lathe_btns: Array = []               ## [Button, klucz punktu: "chuck" albo 
 var _label_rows: RowPool
 var _lathe_sig := ""
 var _lathe_lines: Array = []
-
-func _init(panel: Control) -> void:
-	ui = panel
 
 func build_geodes(v: VBoxContainer) -> void:
 	geode_row = HBoxContainer.new()
@@ -82,7 +77,7 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	elif lathe:
 		_dress_lathe(w, o, key, part)
 
-## Otwarcie jednej geody (serwer losuje; wynik — `Scrap.geode_opened` → workshop_ui `_on_geode_opened`).
+## Otwarcie jednej geody (serwer losuje; wynik — `Scrap.geode_opened` → `_on_geode_opened`).
 func crack_geode() -> void:
 	if Scrap.geodes <= 0:
 		ui._say(tr("No geodes — dig them out of ore veins."), UiTheme.MUTED)
@@ -101,7 +96,7 @@ func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	bp.set_paper(true)
 	bp.slot = String(o["slot"])
 	bp.title = tr(String(pd.get("name", id))).to_upper()
-	bp.line2 = "%s · %s · %s" % [String(base.name), ui._slot_label(key, String(o["slot"])).to_upper(), tr("1 PC.")]
+	bp.line2 = "%s · %s · %s" % [String(base.name), ui._v_bench._slot_label(key, String(o["slot"])).to_upper(), tr("1 PC.")]
 	var hsh = absi(hash(id))
 	bp.dims = Vector2(30 + hsh % 30, 12 + (hsh / 31) % 20)
 	bp.has_schematic = _schematic_ready(id)
@@ -212,7 +207,7 @@ func _on_machining_result(id: String, ok: bool, reason: String) -> void:
 				ui._say(tr("%s queued — the lathe takes it when a slot is free.") % nm, UiTheme.OK)
 			else:
 				ui._say(tr("%s on the lathe — ready after the next mission.") % nm, UiTheme.OK)
-			ui._success_fx()
+			ui._v_fx._success_fx()
 		"poor":
 			ui._drum.broke()
 			ui._say(tr("Not enough scrap (%d needed).") % Scrap.machine_price(id), UiTheme.DANGER)
@@ -242,7 +237,7 @@ func _on_research_result(id: String, ok: bool, reason: String) -> void:
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s ordered — schematic after the next mission, part after the one after.") % nm, UiTheme.OK)
-			ui._success_fx()
+			ui._v_fx._success_fx()
 			_hear_jars()                                            # D2a: preparaty w słojach „słyszą” pracę pracowni (P3)
 		"samples":
 			ui._say(tr("Not enough samples (%d needed) — elites and bosses drop them.") % cost.x, UiTheme.DANGER)
@@ -275,7 +270,7 @@ func _on_geode_opened(res: Dictionary) -> void:
 		match String(res.get("reason", "")):
 			"ok":
 				ui._say(tr("Geode cracked open") + " — " + Scrap.geode_text(res), UiTheme.OK)
-				ui._success_fx()
+				ui._v_fx._success_fx()
 				_hear_jars()
 			"none":
 				ui._say(tr("No geodes — dig them out of ore veins."), UiTheme.MUTED)
@@ -304,7 +299,7 @@ func build_lathe_labels() -> void:
 func _lathe_pick() -> String:
 	if ui._grind and ui._mode == "lathe":
 		return ""
-	var ops: Array = ui._options(int(ui.LIST[ui._sel]))
+	var ops: Array = ui._v_bench._options(int(ui.LIST[ui._sel]))
 	return String(ops[ui._opt].get("id", "")) if ui._opt >= 0 and ui._opt < ops.size() else ""
 
 ## L3: etykiety nad tokarką (co klatkę z workshop_ui.gd, jak `sync_labels` konserwacji): tylko zakładka TOKARKA, karta na miejscu.
@@ -385,7 +380,7 @@ func _press_build() -> void:
 		var k := String(items[i][0])
 		var nm := String(Throwables.KINDS[k]["name"])
 		_label(i, tr("%s · collect %d rounds") % [nm, int(items[i][1])] if int(items[i][1]) > 0 else tr("%s · after the mission") % nm,
-			k == sel, ui._select_supply.bind(all.find(k)))
+			k == sel, ui._v_supply._select_supply.bind(all.find(k)))
 
 ## P3–P4: etykiety pracowni — próbki nad słojami, zajęte stanowiska nad tacą, każda badana część z terminem.
 func _lab_build() -> void:
@@ -452,12 +447,12 @@ func _lathe_place(anchors: Dictionary) -> void:
 func _pick_lathe_job(id: String) -> void:
 	var w := Weapons.index_of(String(Parts.get_part(id).get("weapon", "")))
 	var i: int = ui.LIST.find(w)
-	if i < 0 or not ui._arms_list().has(i):
+	if i < 0 or not ui._v_bench._arms_list().has(i):
 		return
-	ui._select(i)
-	var oi: int = ui._options(w).find({"slot": String(Parts.get_part(id).get("slot", "")), "id": id})
+	ui._v_bench._select(i)
+	var oi: int = ui._v_bench._options(w).find({"slot": String(Parts.get_part(id).get("slot", "")), "id": id})
 	if oi >= 0:
-		ui._pick_opt(oi)
+		ui._v_bench._pick_opt(oi)
 
 ## Taśma tokarki (LATHE_CLARITY_PLAN.md L2, L8): wg zakładki i stanu — wykonanie tylko przy czynnym przycisku, TAB tylko przy dwóch zakładkach.
 func _lathe_hint(pad: bool) -> String:
@@ -485,7 +480,7 @@ func _lab_hint(pad: bool) -> String:
 	var parts: Array = [StationKit.tape_entry("rows", tr("%s part") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))]
 	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready":
 		parts.append(StationKit.tape_entry("act", tr("%s order") % ui._cap("menu_accept", pad)))
-	if ui._arms_list().size() > 1:
+	if ui._v_bench._arms_list().size() > 1:
 		parts.append(StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	if Scrap.geodes > 0:
 		parts.append(StationKit.tape_entry("extra", tr("%s crack a geode") % ui._cap("menu_details", pad)))

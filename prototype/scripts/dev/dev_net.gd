@@ -130,15 +130,15 @@ func _clean_net_step(role: String) -> void:
 		me.global_position = svc.global_position + Vector2(0.0, -2.0)
 		await get_tree().physics_frame
 		ui.open("service")
-		ui._select(ui.LIST.find(Weapons.M83))
+		ui._v_bench._select(ui.LIST.find(Weapons.M83))
 		await get_tree().create_timer(1.0).timeout
-		ui._start_clean(Weapons.M83)
+		ui._v_service._start_clean(Weapons.M83)
 		ui._clean_total = 20.0
 		ui._v_service._send_act()
 		print("[CLEAN-NET] work start=%.3f total=%.1f" % [Time.get_unix_time_from_system(), ui._clean_total])
 		await get_tree().create_timer(12.0).timeout
 		print("[CLEAN-NET] work stop f=%.2f open=%s" % [ui.clean_frac(), str(ui._open)])
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		await get_tree().create_timer(2.0).timeout
 		ui.close()
 		return
@@ -225,13 +225,13 @@ func _grind_net_step(role: String) -> void:
 		await get_tree().physics_frame
 		ui.open("lathe")
 		ui._set_grind(true)
-		ui._select(ui.LIST.find(Weapons.MACZETA))
+		ui._v_bench._select(ui.LIST.find(Weapons.MACZETA))
 		await get_tree().create_timer(1.0).timeout
-		ui._start_clean(Weapons.MACZETA)
+		ui._v_service._start_clean(Weapons.MACZETA)
 		print("[GRIND-NET] work start act=%s" % String(me.station_act))
 		await get_tree().create_timer(9.0).timeout
 		print("[GRIND-NET] work stop grind=%s" % str(ui.work_mode()))
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		await get_tree().create_timer(2.0).timeout
 		ui.close()
 		return
@@ -296,7 +296,7 @@ func _mount_net_step(role: String) -> void:
 		me.global_position = bench.global_position + Vector2(0.0, -2.0)
 		await get_tree().physics_frame
 		ui.open("bench")
-		ui._select(ui.LIST.find(Weapons.M83))
+		ui._v_bench._select(ui.LIST.find(Weapons.M83))
 		await get_tree().create_timer(1.0).timeout
 		var before := Profile.fit_code(Weapons.M83)
 		Scrap.parts["m83_drum75"] = true                   # jak po zakupie: profil zapisany przed ruchem (`fits` idzie do hosta)

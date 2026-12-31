@@ -179,7 +179,6 @@ var _hint: RichTextLabel              ## taśma z klawiszami pod kartą (Station
 var _plate: StationKit.StationPlate   ## tabliczka znamionowa stanowiska w nagłówku (tytuł `_title` w środku)
 var _drum_plate: StationKit.ScrapPlate  ## blacha licznika złomu (tylko na podkładce)
 var _drum: StationKit.DrumCounter     ## licznik złomu z bębnami (`_wallet` zostaje jako ukryta etykieta z kwotą)
-var _papers: Array = []               ## karty papierowe (PanelContainer) — pieczątka trafia na widoczną
 var _knock_prev := 0.0                ## d7: poprzednia wartość knock_flash (zbocze = stuknięcie)
 var _knock_label: Label               ## napis dźwięku z kierunkiem (nakładka poza układem karty)
 var _msg_t := 0.0
@@ -208,15 +207,17 @@ var _selection_revision := 0
 var _pending_part: Dictionary = {}
 var _buying := -1
 
-var _v_supply = SupplyView.new(self)          # widok stanowiska (stations/supply_view.gd)
-var _v_service = ServiceView.new(self)          # widok stanowiska (stations/service_view.gd)
-var _v_lab = LabView.new(self)          # widok stanowiska (stations/lab_view.gd)
-var _v_locker = LockerView.new(self)          # widok stanowiska (stations/locker_view.gd)
-var _v_bench = BenchView.new(self)          # widok stanowiska (stations/bench_view.gd)
-var _v_dev = DevBoard.new(self)          # teczka ROZWÓJ (stations/dev_board.gd, UPGRADES_CLARITY_PLAN.md E1)
+# Widoki stanowisk (stations/*.gd, STATION_CARDS_PLAN.md E1, R0 / R0b): budują i wypełniają swoją część karty i mają jej operacje. Panel trzyma
+# to, co wspólne: stan, kontrolki karty, wejście, kamerę i świat przy stanowisku.
+var _v_bench := BenchView.new(self)      ## ława ARMS oraz wspólna kartka broni konserwacji, pracowni i tokarki
+var _v_supply := SupplyView.new(self)    ## zaopatrzenie ławy, prasa, pirotechnika
+var _v_service := ServiceView.new(self)  ## czyszczenie, wymiana lufy i sprężyn, ostrzenie
+var _v_lab := LabView.new(self)          ## pracownia i tokarka
+var _v_locker := LockerView.new(self)    ## szafka: perki i wygląd
+var _v_dev := DevBoard.new(self)         ## teczka ROZWÓJ (UPGRADES_CLARITY_PLAN.md E1)
+var _v_fx := CardFx.new(self)            ## portfel, kartki z pieczątką, udana operacja, pukanie
 var _dev_body: VBoxContainer
 var _dev_tall := 0.0                  ## teczka: największa wysokość treści od otwarcia (karta nie skacze przy zmianie podzakładki)
-var _v_fx = CardFx.new(self)          # efekty karty: portfel, udana operacja, pukanie (stations/card_fx.gd)
 
 func _ready() -> void:
 	add_to_group("workshop_ui")
@@ -270,21 +271,21 @@ func _ready() -> void:
 	_head2.alignment = BoxContainer.ALIGNMENT_END
 	_head2.visible = false
 	root.add_child(_head2)
-	root.add_child(_rule())
+	root.add_child(Widgets.rule())
 	# korpus: siatka broni | szczegóły
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	root.add_child(_scroll_body(body))
 	_arms_body = body
-	_sup_body = _build_supplies()
+	_sup_body = _v_supply._build_supplies()
 	root.add_child(_scroll_body(_sup_body))
 	_sup_body.get_parent().visible = false
 	_sup_body.visible = false
-	_perk_body = _build_perks()
+	_perk_body = _v_locker._build_perks()
 	root.add_child(_scroll_body(_perk_body))
 	_perk_body.get_parent().visible = false
 	_perk_body.visible = false
-	_look_body = _build_look()
+	_look_body = _v_locker._build_look()
 	root.add_child(_scroll_body(_look_body))
 	_look_body.get_parent().visible = false
 	_look_body.visible = false
@@ -292,12 +293,12 @@ func _ready() -> void:
 	root.add_child(_scroll_body(_dev_body))
 	_dev_body.get_parent().visible = false
 	_dev_body.visible = false
-	_build_arms(root, body)
+	_v_bench._build_arms(root, body)
 	# Główna akcja zawsze pod ręką: przewija się treść, a przycisk zakupu / montażu / odbioru stoi pod nią (`_action` buduje `_build_arms`)
 	for extra in [_p_action, _l_action]:
 		extra.reparent(root)
 		extra.visible = false
-	root.add_child(_rule())
+	root.add_child(Widgets.rule())
 	_msg = UiTheme.label("", 9, UiTheme.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	root.add_child(_msg)
 	var tape := PanelContainer.new()                     # taśma maskująca z klawiszami (§5): nazwy z rejestru akcji, klawisze w ramkach
@@ -354,99 +355,19 @@ func _ready() -> void:
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
 	Scrap.changed.connect(_refresh_soon)
-	Scrap.purchase_result.connect(_on_result)
-	Scrap.supply_result.connect(_on_supply_result)
+	Scrap.purchase_result.connect(_v_bench._on_result)
+	Scrap.supply_result.connect(_v_supply._on_supply_result)
 	Scrap.fuse_result.connect(_v_supply._on_fuse_result)
-	Scrap.part_result.connect(_on_part_result)
-	Scrap.service_result.connect(_on_service_result)
-	Scrap.order_result.connect(_on_order_result)
-	Scrap.research_result.connect(_on_research_result)
-	Scrap.geode_opened.connect(_on_geode_opened)
-	Scrap.machining_result.connect(_on_machining_result)
+	Scrap.part_result.connect(_v_bench._on_part_result)
+	Scrap.service_result.connect(_v_service._on_service_result)
+	Scrap.order_result.connect(_v_supply._on_order_result)
+	Scrap.research_result.connect(_v_lab._on_research_result)
+	Scrap.geode_opened.connect(_v_lab._on_geode_opened)
+	Scrap.machining_result.connect(_v_lab._on_machining_result)
 	Profile.changed.connect(_refresh_soon)
 	Arsenal.stock_changed.connect(_refresh_soon)
 	multiplayer.server_disconnected.connect(_connection_lost)
 	multiplayer.connection_failed.connect(_connection_lost)
-
-# ---------------------------------------------------------------- przekazane do widoków stanowisk (stations/*.gd)
-# Te same nazwy, po które sięgają panel, widoki i testy; budowa i wypełnianie kart żyją w widokach (STATION_CARDS_PLAN.md E1, R0 / R0b).
-
-func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
-	_v_bench._build_arms(root, body)
-func _build_supplies() -> HBoxContainer:
-	return _v_supply._build_supplies()
-func _arrange_supplies() -> void:
-	_v_supply._arrange_supplies()
-func _build_supply_detail() -> Control:
-	return _v_supply._build_supply_detail()
-func _is_press_kind(k: String) -> bool:
-	return _v_supply._is_press_kind(k)
-func _is_pyro_kind(k: String) -> bool:
-	return _v_supply._is_pyro_kind(k)
-func _look_code(i: int) -> int:
-	return _v_locker._look_code(i)
-func _build_look() -> HBoxContainer:
-	return _v_locker._build_look()
-func _select_palette(pi: int) -> void:
-	_v_locker._select_palette(pi)
-func _select_look(i: int) -> void:
-	_v_locker._select_look(i)
-
-func _act_look() -> void:
-	_note_act()
-	_v_locker._act_look()
-
-func _refresh_look() -> void:
-	_v_locker._refresh_look()
-func _build_perks() -> HBoxContainer:
-	return _v_locker._build_perks()
-func _select_perk(i: int) -> void:
-	_v_locker._select_perk(i)
-func _perk_slot_of(id: String) -> int:
-	return _v_locker._perk_slot_of(id)
-
-func _act_perk() -> void:
-	_note_act()
-	_v_locker._act_perk()
-
-func _refresh_perks() -> void:
-	_v_locker._refresh_perks()
-
-func _select_supply(i: int) -> void:
-	if i != _sup_sel:
-		Audio.play("ui_click", Audio.BUS_UI, -14.0)
-	_sup_sel = i
-	_refresh()
-
-# ---------------------------------------------------------------- przekazane do stations/supply_view.gd
-
-func _buy_selected_supply() -> void:
-	_v_supply._buy_selected_supply()
-func _sup_list() -> Array:
-	return _v_supply._sup_list()
-func _on_order_result(kind: String, ok: bool, reason: String) -> void:
-	_v_supply._on_order_result(kind, ok, reason)
-func _on_supply_result(kind: String, ok: bool, reason: String) -> void:
-	_v_supply._on_supply_result(kind, ok, reason)
-func _fill_blast(k: String) -> void:
-	_v_supply._fill_blast(k)
-func _step_fuse(d: int) -> void:
-	_v_supply._step_fuse(d)
-func _set_fuse(k: String, ni: int) -> void:
-	_v_supply._set_fuse(k, ni)
-func _fill_fuse(k: String) -> void:
-	_v_supply._fill_fuse(k)
-func _ammo_rows(k: String) -> Array:
-	return _v_supply._ammo_rows(k)
-
-# ---------------------------------------------------------------- przekazane do stations/card_fx.gd
-
-func _tick_wallet() -> void:
-	_v_fx._tick_wallet()
-func _success_fx(vol_db := -4.0, world := true) -> void:
-	_v_fx._success_fx(vol_db, world)
-func _hub_events() -> void:
-	_v_fx._hub_events()
 
 func _clear_children(node: Node) -> void:
 	for c in node.get_children():
@@ -561,12 +482,12 @@ func _set_grind(g: bool) -> void:
 	if g == _grind or not _lathe_has(g):
 		_refresh()
 		return
-	_stop_clean()
+	_v_service._stop_clean()
 	_hold_clean = false
 	_grind = g
 	_lab_tall = 0.0
-	_sel = _initial_selection()
-	_opt = _first_part_opt()
+	_sel = _v_bench._initial_selection()
+	_opt = _v_bench._first_part_opt()
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	_refresh()
 
@@ -578,47 +499,6 @@ func _scroll_body(body: Control) -> ScrollContainer:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
 	return scroll
-
-# ---------------------------------------------------------------- zakładka ARMS (stations/bench_view.gd)
-
-func _build_detail() -> Control:
-	return _v_bench._build_detail()
-func _options(w: int) -> Array:
-	return _v_bench._options(w)
-func _slot_label(key: String, slot: String) -> String:
-	return _v_bench._slot_label(key, slot)
-func _comparison_rows(d: RefCounted) -> Array:
-	return _v_bench._comparison_rows(d)
-func _first_pick() -> String:
-	return _v_bench._first_pick()
-func _first_part_opt() -> int:
-	return _v_bench._first_part_opt()
-func _save_preset() -> void:
-	_v_bench._save_preset()
-func _refresh_detail(w: int) -> void:
-	_v_bench._refresh_detail(w)
-func _pick_slot(slot: String) -> void:
-	_v_bench._pick_slot(slot)
-func _move_slot(direction: int) -> void:
-	_v_bench._move_slot(direction)
-func _save_current_preset() -> void:
-	_v_bench._save_current_preset()
-func _present_committed(w: int, before: int) -> void:
-	_v_bench._present_committed(w, before)
-func _act_state(b: Button, st: String, price: int) -> void:
-	_v_bench._act_state(b, st, price)
-func _dress_action(b: Button) -> void:
-	_v_bench._dress_action(b)
-func _paper(inner: Control) -> PanelContainer:
-	return _v_bench._paper(inner)
-func _stamp(text := "") -> void:
-	_v_bench._stamp(text)
-func _paper_rule() -> ColorRect:
-	return _v_bench._paper_rule()
-func _ink_heading() -> Label:
-	return _v_bench._ink_heading()
-func _rule() -> ColorRect:
-	return _v_bench._rule()
 
 # ---------------------------------------------------------------- otwieranie
 
@@ -646,7 +526,7 @@ func open(mode := "bench", cue := "") -> void:
 	_bench_slot = ""
 	_title.text = {"locker": tr("LOCKER"), "service": tr("MAINTENANCE"), "press": tr("RELOADING PRESS"), "pyro": tr("PYROTECHNICS"), "lab": tr("LAB"), "lathe": tr("LATHE")}.get(_mode, tr("WORKSHOP"))
 	_plate.set_station(_mode)
-	_arrange_supplies()
+	_v_supply._arrange_supplies()
 	for pi in _page_btns.size():
 		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1 and _mode != "locker"
 		(_page_btns[pi] as Button).text = PAGE_NAMES[pi] if not (pi == 0 and _mode == "lab") else "LAB"
@@ -656,11 +536,11 @@ func open(mode := "bench", cue := "") -> void:
 		_lathe_tabs()
 	_msg.text = ""
 	_hint.text = StationKit.tape_text(_controls_hint())
-	_sel = _initial_selection()
-	_opt = _first_part_opt()
+	_sel = _v_bench._initial_selection()
+	_opt = _v_bench._first_part_opt()
 	_bank_shown = -1                                       # po otwarciu portfel od razu pokazuje stan, odlicza dopiero zmianę
 	_page = int((MODE_PAGES[_mode] as Array)[0])
-	var allowed := _sup_list()
+	var allowed := _v_supply._sup_list()
 	if not allowed.has(_sup_sel) and not allowed.is_empty():
 		_sup_sel = int(allowed[0])
 	_slide = 0.0
@@ -678,7 +558,7 @@ func open(mode := "bench", cue := "") -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE            # w grze celownik zastępuje kursor; panel potrzebuje myszy
 	Audio.play("ui_click", Audio.BUS_UI, -10.0)
 	_refresh()
-	if _first_pick() != "" and _opt >= 0:
+	if _v_bench._first_pick() != "" and _opt >= 0:
 		_say(tr("Good first upgrade: 45 more rounds before you have to reload."), UiTheme.OK)
 	if (_mode == "bench" or _mode == "lab") and Upgrades.guide_due():
 		_guide.show_card(_menu_key("menu_accept", Actions.pad_mode))    # E7: raz na postać — pierwsza część z pracowni albo próbka
@@ -824,7 +704,7 @@ func _interrupt_clean() -> void:
 	if _clean_w < 0:
 		return
 	_hold_clean = false
-	_stop_clean()
+	_v_service._stop_clean()
 	_say(tr("Interrupted — start again to finish."), UiTheme.MUTED)
 	_refresh()
 
@@ -860,7 +740,7 @@ func close() -> void:
 	_insp_k = 0.0
 	if _insp_gun != null and is_instance_valid(_insp_gun):
 		_insp_gun.transform = _insp_base                        # B3: broń wraca do imadła od razu
-	_stop_clean()
+	_v_service._stop_clean()
 	_open = false
 	visible = false
 	Settings.block_game_input(false)
@@ -879,9 +759,9 @@ func _process(delta: float) -> void:
 		close()
 		return
 	_reach_check = false
-	tick_clean(delta)
+	_v_service.tick_clean(delta)
 	_tick_mount(delta)
-	_hub_events()
+	_v_fx._hub_events()
 	var hud := get_parent() as Control
 	if hud != null:
 		size = hud.size
@@ -1024,10 +904,6 @@ func _nav_step(event: InputEvent) -> int:
 		return COLS
 	return 0
 
-## Następny kafel w kierunku kroku wg położenia na ekranie (StationKit.spatial_step).
-func _spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
-	return StationKit.spatial_step(tiles, vis, cur, step)
-
 ## Krok `_nav_step` z zamienionymi osiami (STATION_UX_PLAN.md S1): ±1 ↔ ±COLS. Prasa i pirotechnika liczą krok jak dawniej (±1 — wiersz,
 ## ±COLS — zakładka), a klawisze idą tak, jak leżą elementy: W / S po wierszach, A / D po zakładkach.
 func _transpose(step: int) -> int:
@@ -1083,7 +959,7 @@ func _input(event: InputEvent) -> void:
 	if _open and _hold_clean and (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_released("menu_accept"):
 		_hold_clean = false
 		if _clean_w >= 0:                                  # czynność w czasie trzymana klawiszem: puszczenie przerywa (ST-02)
-			_stop_clean()
+			_v_service._stop_clean()
 			_say(tr("Interrupted — hold to finish."), UiTheme.MUTED)
 			_refresh()
 		get_viewport().set_input_as_handled()
@@ -1130,17 +1006,17 @@ func _input(event: InputEvent) -> void:
 	if _mode == "bench" and _page == 0:
 		# S1 (D5a): W / S część (lista wierszy), A / D gniazdo (kafle w rzędzie), 1 / 2 broń (przełącznik jak slot szafki)
 		if event.is_action_pressed("menu_up") or event.is_action_pressed("menu_down"):
-			_move_opt(-1 if event.is_action_pressed("menu_up") else 1)
+			_v_bench._move_opt(-1 if event.is_action_pressed("menu_up") else 1)
 		elif event.is_action_pressed("menu_left") or event.is_action_pressed("menu_right"):
-			_move_slot(-1 if event.is_action_pressed("menu_left") else 1)
+			_v_bench._move_slot(-1 if event.is_action_pressed("menu_left") else 1)
 		elif event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
-			_move(-1 if event.is_action_pressed("menu_slot_1") else 1)
+			_v_bench._move(-1 if event.is_action_pressed("menu_slot_1") else 1)
 		elif event.is_action_pressed("menu_inspect"):
 			_inspect()
 		elif event.is_action_pressed("menu_details"):
 			_workbench._toggle_details()
 		elif event.is_action_pressed("menu_alt"):
-			_save_current_preset()
+			_v_bench._save_current_preset()
 		elif accept:
 			_act()
 		elif back:
@@ -1154,7 +1030,7 @@ func _input(event: InputEvent) -> void:
 			pass
 		elif accept:
 			if _v_locker.look_can_act():
-				_act_look()
+				_v_locker._act_look()
 		elif back:
 			close()
 	elif _page == 2:
@@ -1162,11 +1038,11 @@ func _input(event: InputEvent) -> void:
 		if _v_locker.perk_key(event):
 			pass
 		elif accept:
-			_act_perk()
+			_v_locker._act_perk()
 		elif back:
 			close()
 	elif _page == 1:
-		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 and _mode not in ["press", "pyro"] else -1
+		var nxt := StationKit.spatial_step(_sup_tiles, _v_supply._sup_list(), _sup_sel, step) if step != 0 and _mode not in ["press", "pyro"] else -1
 		if _mode == "press" and step != 0:
 			_v_supply.press_step(_transpose(step))                # S1: W / S — nabój, A / D — kaliber (zakładki leżą poziomo)
 		elif _mode == "pyro" and step != 0:
@@ -1176,27 +1052,27 @@ func _input(event: InputEvent) -> void:
 			Audio.play("ui_click", Audio.BUS_UI, -14.0)
 			_refresh()
 		elif _mode == "pyro" and (event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2")):
-			_step_fuse(-1 if event.is_action_pressed("menu_slot_1") else 1)
+			_v_supply._step_fuse(-1 if event.is_action_pressed("menu_slot_1") else 1)
 		elif accept:
-			_buy_selected_supply()
+			_v_supply._buy_selected_supply()
 		elif back:
 			close()
 	elif _mode in ["service", "lathe", "lab"] and step != 0:
 		# S1 (U4): zakładki broni leżą poziomo nad kartą — A / D broń; wiersze przyrządów i części pionowo — W / S
 		if absi(step) == 1:
-			_move(step)
+			_v_bench._move(step)
 		else:
-			_move_opt(signi(step))
+			_v_bench._move_opt(signi(step))
 	elif step != 0:
-		_move(step)
+		_v_bench._move(step)
 	elif _mode == "lab" and event.is_action_pressed("menu_details"):
 		_v_lab.crack_geode()                                      # geoda z żyły (DIG_LOOT_PLAN.md K4)
 	elif event.is_action_pressed("menu_alt"):
-		_save_preset()
+		_v_bench._save_preset()
 	elif (_mode == "service" or _mode == "lathe" and _grind) and event.is_action_pressed("menu_inspect"):
 		_strip_look(true)                                         # STRIP_VIEW_PLAN.md E1: broń rozłożona na części
 	elif accept:
-		var ops2 := _options(int(LIST[_sel]))
+		var ops2 := _v_bench._options(int(LIST[_sel]))
 		var timed := _opt >= 0 and _opt < ops2.size() and String(ops2[_opt]["slot"]) == "service" and String(ops2[_opt]["id"]) in ["clean", "sharpen"]
 		_act()
 		_hold_clean = timed and _clean_w >= 0
@@ -1204,61 +1080,17 @@ func _input(event: InputEvent) -> void:
 		close()
 	get_viewport().set_input_as_handled()
 
-# ---------------------------------------------------------------- przekazane do stations/bench_view.gd
-
-func _move_opt(d: int) -> void:
-	_v_bench._move_opt(d)
-func _pick_opt(i: int) -> void:
-	_v_bench._pick_opt(i)
-func _move(d: int) -> void:
-	_v_bench._move(d)
-func _select(i: int) -> void:
-	_v_bench._select(i)
-func _arms_list() -> Array:
-	return _v_bench._arms_list()
-func _initial_selection() -> int:
-	return _v_bench._initial_selection()
 ## Akcja na wybranej broni: kup broń (zablokowana), a odblokowanej — kup część pod kursorem, zamontuj ją albo wróć do fabrycznej.
 func _act() -> void:
 	if _page == 1:
-		_buy_selected_supply()                              # Z3: pasek akcji na zakładce zaopatrzenia kupuje / zamawia / odbiera
+		_v_supply._buy_selected_supply()                              # Z3: pasek akcji na zakładce zaopatrzenia kupuje / zamawia / odbiera
 		return
 	_v_bench._act()
-func _on_result(w: int, ok: bool, reason: String) -> void:
-	_v_bench._on_result(w, ok, reason)
-func _on_part_result(id: String, ok: bool, reason: String) -> void:
-	_v_bench._on_part_result(id, ok, reason)
-func _service_advice(w: int) -> Dictionary:
-	return StationKit.service_advice(w)
-
-func _wear_ink(wear: float) -> Color:
-	return _v_service._wear_ink(wear)
-func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
-	_v_service._fill_service_panel(base, cur)
-func _dress_lab_lathe(w: int, o: Dictionary) -> void:
-	_v_lab._dress_lab_lathe(w, o)
-func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
-	_v_lab._dress_lathe(w, o, key, part)
-func _service_skin() -> void:
-	_v_service._service_skin()
-func _fill_lab_chain(key: String, slot: String, id: String) -> void:
-	_v_lab._fill_lab_chain(key, slot, id)
 
 ## Pierwsza akcja w otwartym panelu (R5): zapamiętuje chwilę tylko raz na otwarcie.
 func _note_act() -> void:
 	if _open and _first_act_ms < 0:
 		_first_act_ms = Time.get_ticks_msec()
-
-# ---------------------------------------------------------------- przekazane do stations/lab_view.gd
-
-func _samples_text(n: int) -> String:
-	return _v_lab._samples_text(n)
-func _on_machining_result(id: String, ok: bool, reason: String) -> void:
-	_v_lab._on_machining_result(id, ok, reason)
-func _on_research_result(id: String, ok: bool, reason: String) -> void:
-	_v_lab._on_research_result(id, ok, reason)
-func _on_geode_opened(res: Dictionary) -> void:
-	_v_lab._on_geode_opened(res)
 
 ## Lokalny gracz (człowiek, którym steruje ten peer) albo null.
 func _local_player() -> Node2D:
@@ -1308,17 +1140,6 @@ func _local_wc() -> Node:
 			return p.weapons
 	return null
 
-# ---------------------------------------------------------------- przekazane do stations/service_view.gd
-
-func _start_clean(w: int) -> void:
-	_v_service._start_clean(w)
-func _stop_clean() -> void:
-	_v_service._stop_clean()
-func tick_clean(delta: float) -> void:
-	_v_service.tick_clean(delta)
-func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
-	_v_service._on_service_result(w, part, ok, reason)
-
 func _say(text: String, col: Color) -> void:
 	_msg.text = text
 	_msg.add_theme_color_override("font_color", col)
@@ -1343,7 +1164,7 @@ func _refresh() -> void:
 	_refresh_body()
 	if _open:
 		for b in [_action, _p_action, _l_action]:
-			_dress_action(b)
+			Widgets.dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
 		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1 or _page == 4:
@@ -1362,7 +1183,7 @@ func _closed_pages() -> Array:
 func _refresh_body() -> void:
 	if not _open:
 		return
-	_tick_wallet()
+	_v_fx._tick_wallet()
 	for pi in _page_btns.size():
 		var on_page := _page
 		if _mode == "lathe" and _page != 4:
@@ -1396,24 +1217,21 @@ func _refresh_body() -> void:
 		_card.reset_size()
 		return
 	if _page == 3:
-		_refresh_look()
+		_v_locker._refresh_look()
 		_card.reset_size()
 		return
 	if _page == 2:
-		_refresh_perks()
+		_v_locker._refresh_perks()
 		_card.reset_size()
 		return
 	if _page == 1:
-		_refresh_supplies()
+		_v_supply._refresh_supplies()
 		_card.reset_size()
 		return
-	var arms := _arms_list()
+	var arms := _v_bench._arms_list()
 	if not arms.is_empty() and not arms.has(_sel):
-		_sel = _initial_selection()
-	_refresh_detail(int(LIST[_sel]))
-
-func _refresh_supplies() -> void:
-	_v_supply._refresh_supplies()
+		_sel = _v_bench._initial_selection()
+	_v_bench._refresh_detail(int(LIST[_sel]))
 
 func _connection_lost() -> void:
 	_pending_part.clear()
@@ -1534,7 +1352,7 @@ func _preview_part() -> String:
 	var w := int(LIST[_sel])
 	if not Weapons.is_valid(w) or _opt < 0:
 		return ""
-	var ops := _options(w)
+	var ops := _v_bench._options(w)
 	if _opt >= ops.size():
 		return ""
 	var o: Dictionary = ops[_opt]

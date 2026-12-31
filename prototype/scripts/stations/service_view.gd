@@ -1,7 +1,6 @@
-extends RefCounted
+extends "res://scripts/stations/station_view.gd"
 ## Stół konserwacji (ST-02): zalecenia, lista do zrobienia, karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2).
-## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1 — podział na widoki stanowisk). Stan panelu (kafle, etykiety, wybór) zostaje
-## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
+## Kartkę broni buduje i odświeża bench_view.gd, tu są jej wiersze czynności i sama praca (czyszczenie, ostrzenie).
 
 const Controller := preload("res://scripts/weapon_controller.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
@@ -22,7 +21,6 @@ const RowPool := preload("res://scripts/stations/row_pool.gd")
 
 const RED := preload("res://scripts/note_palette.gd").STATION_RED               ## czerwony ołówek: zalecenie i ostrzeżenia (pismo odręczne, duże)
 
-var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
 ## K5 (SERVICE_CLARITY_PLAN.md): etykiety czynności nad bronią na płótnie — nakładka pełnego ekranu (bez skali karty), jak etykiety gniazd ławy.
 ## Miejsce na długości broni (0 — kolba, 1 — wylot): sprężyny w komorze zamkowej, czyszczenie przy zamku / komorze, lufa przy wylocie.
@@ -36,13 +34,6 @@ var label_btns := {}                     ## id czynności → Button
 var _label_rows: RowPool
 var _label_sig := ""
 var _label_lines: Array = []             ## [[punkt na broni, dół etykiety]]
-
-func _init(panel: Control) -> void:
-	ui = panel
-
-## Kolor zużycia części eksploatacyjnej: zwykły poniżej progu wymiany, cena od Profile.SERVICE_DUE, koszt (pilne) od SERVICE_URGENT.
-func _wear_ink(wear: float) -> Color:
-	return UiTheme.INK_COST if wear >= Profile.SERVICE_URGENT else (UiTheme.INK_PRICE if wear >= Profile.SERVICE_DUE else UiTheme.INK)
 
 ## Szansa zacięcia (broń palna) albo awarii (eksperymentalna) na strzał przy stanie `c` — ta sama krzywa co `weapon_controller.gd`.
 static func _odds(c: float) -> float:
@@ -64,7 +55,7 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	if ui._mode == "service":
 		_name_row(base, cond)
 	ui._jobs.clear()
-	var ops = ui._options(int(ui.LIST[ui._sel]))
+	var ops = ui._v_bench._options(int(ui.LIST[ui._sel]))
 	var cur_id = String(ops[ui._opt]["id"]) if ui._opt >= 0 and ui._opt < ops.size() else ""
 	if base.is_melee():                                      # broń biała: jeden wiersz OSTRZE (szlifierka przy tokarce)
 		var edge = Profile.edge_of(key)
@@ -161,7 +152,7 @@ func _new_job() -> Widgets.JobRow:
 
 func _job_input(ev: InputEvent, r: Widgets.JobRow) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and int(r.get_meta("opt")) >= 0:
-		ui._pick_opt(int(r.get_meta("opt")))
+		ui._v_bench._pick_opt(int(r.get_meta("opt")))
 
 ## K2 (SERVICE_CLARITY_PLAN.md): nazwa broni i jej stan w jednym wierszu — stan pada na karcie raz (czerwonym poniżej progu zacięć,
 ## po czyszczeniu z przekreślonym starym wpisem). Zastępuje tytuł karty i wiersz meta ławy; broń biała — sama nazwa (ostrze ma pasek).
@@ -199,7 +190,7 @@ func present(w: int) -> void:
 	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
 	var idle: bool = ui._mode == "service" and ui._clean_w < 0 and Scrap.is_unlocked(w) and int(StationKit.service_advice(w).get("level", 0)) == -1
 	if idle:
-		ui._v_bench._place_stamp(st)
+		ui._v_fx._place_stamp(st)
 		st.hold(tr("SERVICEABLE"))
 		ui._action.modulate.a = 0.0
 	elif st.held:
@@ -211,28 +202,28 @@ func present(w: int) -> void:
 		return
 	# K3: wybrany wiersz, którego nie ma po co robić (czysta, część przed progiem, broń biała — szlifierka przy tokarce), nie ma przycisku —
 	# mówi to szary druk wiersza; przy braku złomu na wymianę przycisk ma pasek postępu złomu jak na ławie (C3)
-	var ops: Array = ui._options(w)
+	var ops: Array = ui._v_bench._options(w)
 	var o: Dictionary = ops[ui._opt] if ui._opt >= 0 and ui._opt < ops.size() else {}
 	var id := String(o.get("id", ""))
 	var key := String(Weapons.def(w).key)
 	if o.is_empty() or (id in Profile.WEAR_PARTS and not Profile.service_due(key, id)) or (id == "clean" and Profile.clean_time(key) <= 0.0 and ui._clean_w != w):
 		ui._action.modulate.a = 0.0
 	elif id in Profile.WEAR_PARTS and Scrap.enabled() and Scrap.bank < int(Scrap.SERVICE_COST[id]):
-		ui._v_bench._scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(Scrap.SERVICE_COST[id]))))
+		Widgets.scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(Scrap.SERVICE_COST[id]))))
 
 ## Tokarka (LATHE_CLARITY_PLAN.md L2): część na tokarce — stała pieczątka PRZYJĘTO w wierszu nazwy broni; przycisk tylko przy czynności,
 ## którą da się wykonać (zlecenie, ostrzenie, zajęta tokarka) — dlaczego nie da się, mówi wiersz części; brak złomu — pasek jak na ławie (C3).
 ## Pracownia (LAB_CLARITY_PLAN.md P1) tak samo — stała pieczątka ZBADANO przy części ze schematem, na tokarce albo wykonanej.
 func _present_lathe(w: int) -> void:
 	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
-	var ops: Array = ui._options(w)
+	var ops: Array = ui._v_bench._options(w)
 	var o: Dictionary = ops[ui._opt] if ui._opt >= 0 and ui._opt < ops.size() else {}
 	var id := String(o.get("id", ""))
 	var lab: bool = ui._mode == "lab"
 	var done := Scrap.lathe.has(id) if not lab else (Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id))
 	var word := tr("RESEARCHED") if lab else tr("ACCEPTED")
 	if id != "" and String(o.get("slot", "")) != "service" and done and Scrap.is_unlocked(w):
-		ui._v_bench._place_stamp(st)
+		ui._v_fx._place_stamp(st)
 		if not st.held or st.text != word:
 			st.hold(word)
 	elif st.held:
@@ -241,7 +232,7 @@ func _present_lathe(w: int) -> void:
 	if o.is_empty() or state == "wait":
 		ui._action.modulate.a = 0.0
 	elif state == "ready" and Scrap.enabled() and Scrap.bank < int(ui._action.get_meta("price", 0)):
-		ui._v_bench._scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(ui._action.get_meta("price", 0)))))
+		Widgets.scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(ui._action.get_meta("price", 0)))))
 
 ## Zakładki teczki nad kartką (E2): każda broń z listy stanowiska, klik albo W / S; kolejność jak w `_arms_list`.
 func build_tabs(col: Control) -> void:
@@ -252,7 +243,7 @@ func build_tabs(col: Control) -> void:
 	for i in ui.LIST.size():
 		var t := Widgets.FolderTab.new()
 		t.weapon = int(ui.LIST[i])
-		t.pressed.connect(ui._select.bind(i))
+		t.pressed.connect(ui._v_bench._select.bind(i))
 		ui._svc_tabs.add_child(t)
 
 ## Nagłówek druku na karcie (konserwacja, pracownia, tokarka).
@@ -265,7 +256,7 @@ func build_head(v: Control) -> void:
 func sync_tabs() -> void:
 	if ui._mode not in ["service", "lathe", "lab"]:
 		return
-	var arms: Array = ui._arms_list()
+	var arms: Array = ui._v_bench._arms_list()
 	for i in ui._svc_tabs.get_child_count():
 		var t := ui._svc_tabs.get_child(i) as Widgets.FolderTab
 		t.visible = arms.has(i)
@@ -349,8 +340,8 @@ func tick_clean(delta: float) -> void:
 		var f: float = ui._clean_t / ui._clean_total
 		ui._action.text = (tr("Sharpening…  %d%%  (again to stop)") if melee else tr(_clean_phase_text(f))) % int(100.0 * f)
 		if String(ui._action.get_meta("st", "")) != "busy":
-			ui._act_state(ui._action, "busy", 0)
-			ui._dress_action(ui._action)
+			Widgets.act_state(ui._action, "busy", 0)
+			Widgets.dress_action(ui._action)
 		if not melee:
 			var c0 := Profile.condition(ck)
 			if ui._jobs.has("clean") and is_instance_valid(ui._jobs["clean"]):                # pasek czyszczenia jedzie do limitu
@@ -363,14 +354,14 @@ func tick_clean(delta: float) -> void:
 	_stop_clean()
 	if melee:
 		Profile.sharpen(ck)                                 # szlifierka (W6b)
-		ui._stamp()
+		ui._v_fx._stamp()
 		ui._say(tr("%s sharpened — edge 100%%.") % tr(String(Weapons.def(w).name)), UiTheme.OK)
 		ui._station_sound("reload_bolt", 1, -6.0, 1.3)
 		ui._refresh()
 		return
 	ui._svc_old[ck] = int(Profile.condition(ck))
 	Profile.clean(ck)
-	ui._stamp("SERVICEABLE" if Profile.condition(ck) >= Controller.JAM_FROM else "")
+	ui._v_fx._stamp("SERVICEABLE" if Profile.condition(ck) >= Controller.JAM_FROM else "")
 	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [tr(String(Weapons.def(w).name)), int(Profile.condition(ck))], UiTheme.OK)
 	ui._refresh()                                           # sprawdzenie zamka i suchy strzał zagrał już stół (CleanJob.CLEAN_CHECK)
 
@@ -533,7 +524,7 @@ func sync_labels() -> void:
 	if not labels.visible:
 		return
 	var key := String(Weapons.def(w).key)
-	var ops: Array = ui._options(w)
+	var ops: Array = ui._v_bench._options(w)
 	var sig := ""
 	for id in ui._jobs:
 		var r = ui._jobs[id]
@@ -546,7 +537,7 @@ func sync_labels() -> void:
 			var r = ui._jobs[id]
 			var oi: int = ops.find({"slot": "service", "id": id})
 			label_btns[id] = Widgets.put_label(_label_rows, "%s  %d%%" % [r.title.text, int(round(r.bar.value * 100.0))], r.lit,
-				ui._pick_opt.bind(oi) if oi >= 0 else Callable(), _urgent(key, id))
+				ui._v_bench._pick_opt.bind(oi) if oi >= 0 else Callable(), _urgent(key, id))
 		_label_rows.end()
 	# rząd nad bronią: wg położenia na broni, bez nachodzenia, w pasie obok karty
 	var items: Array = []
@@ -603,7 +594,7 @@ func wear_notes(v: StripView, key: String) -> Dictionary:
 func hint(pad: bool) -> String:
 	var parts: Array = [StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))]
 	var w := int(ui.LIST[ui._sel])
-	var ops: Array = ui._options(w)
+	var ops: Array = ui._v_bench._options(w)
 	if ops.filter(func(o: Dictionary) -> bool: return _doable(w, String(o["id"]))).size() > 1:
 		parts.append(StationKit.tape_entry("rows", tr("%s job") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))))
 	var verb := _accept_verb(ops)

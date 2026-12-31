@@ -184,7 +184,7 @@ func _run() -> void:
 	await create_timer(1.0).timeout
 	# GPU: karta ARMS z podglądem (dziś) kontra samo ujęcie ławy (karta schowana, podgląd nie renderuje)
 	if _perf > 0.0:
-		ui._select(0)
+		ui._v_bench._select(0)
 		await create_timer(1.0).timeout
 		report["gpu_card_ms"] = await _gpu(_perf)
 	var list: Array = _weapons if not _weapons.is_empty() else range(Weapons.COUNT)
@@ -202,7 +202,7 @@ func _run() -> void:
 			for id in ids:
 				scrap.parts[String(id)] = true
 				profile.set_fit(key, String(Parts.get_part(String(id))["slot"]), String(id))
-			ui._select(idx)
+			ui._v_bench._select(idx)
 			ui._refresh()
 			var probe := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
 			var box := _bounds(probe)

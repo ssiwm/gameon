@@ -737,7 +737,7 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				wui._set_page(1)                     # --shotsup: zakładka SUPPLIES panelu warsztatu
 			for sa in OS.get_cmdline_user_args():
 				if sa.begins_with("--shotwssel="):          # --shotwssel=N: wybrany N-ty kafel broni (ława 3D pokazuje tę broń)
-					wui._select(int(sa.substr("--shotwssel=".length())))
+					wui._v_bench._select(int(sa.substr("--shotwssel=".length())))
 			for sa in OS.get_cmdline_user_args():
 				if sa.begins_with("--shotwsopt="):          # --shotwsopt=N: kursor na N-tej opcji części wybranej broni (domyślnie kafel 0, M-83)
 					wui._opt = int(sa.substr("--shotwsopt=".length()))
@@ -760,8 +760,8 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				Profile.cond["m83"] = 55.0
 				Profile.worn["m83"] = {"barrel": 35.0, "springs": 30.0}
 				wui._opt = 0                         # wiersz czyszczenia (pod nim lufa i sprężyny)
-				wui._start_clean(Weapons.M83)
-				wui.tick_clean(2.0)
+				wui._v_service._start_clean(Weapons.M83)
+				wui._v_service.tick_clean(2.0)
 			if "--shotpress" in OS.get_cmdline_user_args():
 				wui.close()                          # --shotpress: panel prasy elaboracyjnej z breneką pod kursorem i jedną partią w kolejce (bez zapisu)
 				Scrap.persist = false
@@ -782,8 +782,8 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				await get_tree().create_timer(0.3).timeout
 				Scrap.schematics = {"lr7_lens": true}
 				wui.open("lathe")
-				wui._select(wui.LIST.find(Weapons.LR7))
-				wui._opt = wui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"})
+				wui._v_bench._select(wui.LIST.find(Weapons.LR7))
+				wui._opt = wui._v_bench._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"})
 				wui._refresh()
 			if "--shotlab" in OS.get_cmdline_user_args():
 				wui.close()                          # --shotlab: pracownia z LR-7 (4 próbki w banku, 1 z misji), soczewka pod kursorem (bez zapisu)
@@ -795,8 +795,8 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				Scrap.samples = 4
 				Scrap.samples_loot = 1
 				wui.open("lab")
-				wui._select(wui.LIST.find(Weapons.LR7))
-				wui._opt = wui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"})
+				wui._v_bench._select(wui.LIST.find(Weapons.LR7))
+				wui._opt = wui._v_bench._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"})
 				wui._refresh()
 			if "--shotpyro" in OS.get_cmdline_user_args():
 				wui.close()                          # --shotpyro: panel stołu pirotechnicznego z granatem odłamkowym pod kursorem (bez zapisu)

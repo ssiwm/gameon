@@ -173,8 +173,8 @@ func _run() -> void:
 		if _perks[si] != "-":
 			prof.equip(si, _perks[si])
 	ui.open(_mode)
-	if _mode == "bench" or ui._arms_list().has(_weapon):      # pracownia bez jawnej broni: pierwsza z listy stanowiska
-		ui._select(_weapon)
+	if _mode == "bench" or ui._v_bench._arms_list().has(_weapon):      # pracownia bez jawnej broni: pierwsza z listy stanowiska
+		ui._v_bench._select(_weapon)
 	if _page >= 0:
 		ui._set_page(_page)
 	if _look >= 0:
@@ -182,13 +182,13 @@ func _run() -> void:
 	if _kind != "":
 		_sup = ui._supply_kinds().find(_kind)
 	if _sup >= 0:
-		ui._select_supply(_sup)
+		ui._v_supply._select_supply(_sup)
 	if _part != "":
-		var ops: Array = ui._options(int(ui.LIST[_weapon]))
+		var ops: Array = ui._v_bench._options(int(ui.LIST[_weapon]))
 		var found := false
 		for i in ops.size():
 			if String(ops[i]["id"]) == _part:
-				ui._pick_opt(i)
+				ui._v_bench._pick_opt(i)
 				found = true
 				break
 		if not found:
@@ -245,7 +245,7 @@ func _run() -> void:
 		result["gpu_p95_ms"] = gpu_samples[mini(gpu_samples.size() - 1, int(gpu_samples.size() * 0.95))]
 		result["render_cpu_ms"] = render_cpu / maxf(1, samples.size())
 	if not _clean.is_empty():
-		ui._start_clean(int(ui.LIST[ui._sel]))
+		ui._v_service._start_clean(int(ui.LIST[ui._sel]))
 		if _mode == "lathe":
 			await create_timer(0.6).timeout                   # L4: kamera dojeżdża do tarczy
 		_clean.sort()
@@ -256,7 +256,7 @@ func _run() -> void:
 				await process_frame
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("%s_c%02d.png" % [_out.get_basename(), int(round(q * 100.0))])
-		ui.tick_clean(ui._clean_total)
+		ui._v_service.tick_clean(ui._clean_total)
 		await create_timer(0.8).timeout
 	if _mount:
 		ui._act()
