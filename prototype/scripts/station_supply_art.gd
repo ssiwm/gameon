@@ -96,4 +96,3 @@ class BlastDiagram extends Control:
 				# podpisy pod ziemią: kolega w zasięgu — do lewej od sylwetki, poza zasięgiem — do prawej (nie nachodzą na siebie)
 				draw_string(font, Vector2(near - 134.0, ground + 12.0), String(lines[1]), HORIZONTAL_ALIGNMENT_RIGHT, 138.0, StationKit.CARD_MIN_PT, UiTheme.INK_COST if hurt else UiTheme.INK_MUTED)
 				draw_string(font, Vector2(far - 4.0, ground + 12.0), String(lines[2]), HORIZONTAL_ALIGNMENT_LEFT, size.x - far, StationKit.CARD_MIN_PT, UiTheme.INK_MUTED)
-
