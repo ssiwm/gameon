@@ -223,6 +223,10 @@ Bieg tyłem w grze ma prędkość biegu przodem (95 px/s ≈ 7,8 m/s), a nagrany
 poślizgiem usuniętym w #847, się nie potwierdziło: poślizg wynika z prędkości gry, nie z dopasowania kroku. Kandydaci leżą lokalnie
 w `C:\deadair87\char_src\mocap\candidates\` (`mc_rushed_br.glb`, `mc_swat_br.glb`), filmy i zestawienie w `C:\deadair87\reports\ruch-a2-tyl\`.
 
+**Uzupełnienie (1.7.1144):** od przebudowy postaci bieg tyłem gra jednak `Swat_BR`, a brakującą drogę nadrabiały krok rozsunięty ×2,65 i tempo
+6,9 kroku na sekundę — z boku wyglądało to jak przebieranie nogami. Krok ma teraz długość biegu już w klipie (`prep_anim3d.py --gait=run_back`:
+tułów i ręce z mocapu, nogi liczone), więc tempo jest jak w biegu przodem: 4,1 i 3,8 kroku na sekundę (`test_foot_slip.gd`).
+
 ### A3. Przejścia: najpierw jeden zwrot, potem ruszanie i hamowanie (2–2,5 dnia)
 
 1. **Narzędzie.** `prep_anim3d.py --exact=a:b`: eksport dokładnie tych klatek BVH jako klipu jednorazowego, bez `find_cycle` i bez

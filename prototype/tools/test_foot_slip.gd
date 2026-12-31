@@ -4,6 +4,7 @@ extends SceneTree
 ## średniej prędkości stopy w podporze do prędkości postaci (1 = brak poślizgu) po klipie, IK i fazie kroku z `char3d.gd`, jak w widoku 3D.
 ## Zwrot (ANIM_QUALITY_PLAN.md A3a, char3d.gd `_turn_step`): na postoju w obie strony i w biegu — poślizg stóp ≤ 2 px, biodra obracają się
 ## z modelem (kierunek bioder względem `model_yaw` ±5° od pozy przed zwrotem — bez podwójnego obrotu).
+## Tempo biegu tyłem (`_cadence`): sam brak poślizgu nie wystarcza, bo krótki krok da się dopasować do prędkości szybszym przebieraniem nogami.
 ##   godot --headless --path prototype -s tools/test_foot_slip.gd     → ostatni wiersz: [FOOT-SLIP] PASS / FAIL
 ## Bez progu poślizgu klip wyglądałby, jakby postać jechała po lodzie (stopa przesuwa się w podporze) albo drobiła w miejscu.
 
@@ -79,11 +80,34 @@ func _run() -> void:
 		_check("%s %s %d px/s%s: stopa w podporze %.2f × prędkości postaci (L %.2f, P %.2f; %.2f–%.2f)" % [cs[3], anim, int(speed), " tyłem" if back else "",
 				r, ratios[0], ratios[1], cs[4], cs[5]], r >= float(cs[4]) and r <= float(cs[5]))
 		c.free()
+	_cadence()
 	_low_back()
 	_stop_start()
 	_turns()
 	print("[FOOT-SLIP] PASS (0)" if _fails == 0 else "[FOOT-SLIP] FAIL (%d)" % _fails)
 	quit(0 if _fails == 0 else 1)
+
+
+## Bieg tyłem ma niemal tyle kroków na sekundę, co bieg przodem z tą samą prędkością. Nagranie o krótkim kroku dawało 6,9 kroku/s (przodem 3,8):
+## stopa w podporze stała, ale nogi wyglądały jak na przyspieszonym filmie.
+const BACK_CADENCE := 1.2
+
+
+func _cadence() -> void:
+	for look in ["male_scav", "female_scav"]:
+		for v in [95.0, 60.0]:
+			var steps := []
+			for back in [false, true]:
+				var c: Node2D = Char3D.new()
+				root.add_child(c)
+				c.setup(look, "m83")
+				c.back_run = back
+				for i in 120:
+					c.update(DT, "run", 1.0, Vector2(1.0, 0.0), v, true)
+				steps.append(2.0 * absf(float(c._cyc_rate)))
+				c.free()
+			_check("%s bieg tyłem %d px/s: %.1f kroku/s, przodem %.1f (najwyżej %.1f× tyle)" % [look, int(v), steps[1], steps[0], BACK_CADENCE],
+					steps[1] > 0.5 and steps[1] <= steps[0] * BACK_CADENCE)
 
 
 ## Marsz tyłem w kucaniu: stopa w locie idzie najwyżej 4,5 cm nad ziemią, więc podpora wynika ze zdarzeń klipu (lądowanie, oderwanie), a nie

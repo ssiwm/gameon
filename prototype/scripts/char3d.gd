@@ -978,16 +978,23 @@ const WEAPON_POSE := {
 const SHOULDER_POCKET := 0.064                ## m: stopka kolby w dołku barkowym; `mag` w poziomie ma własną wartość w `_gun_origin`
 const SHOULDER_PERP := 0.042                  ## m: domyślny odstęp kolby w stromym celowaniu (gwarantuje 0 błędów `srut8 sweep` w `test_weapon_grips`)
 const FAR_HOLD := ["spread12", "widmo1"]        ## łoże daleko przed barkiem: do dłoni przedniej dosięga też obojczyk
-const CHEEK_NECK := 32.0                      ## °: skłon szyi, który opuszcza policzek na grzbiet kolby
+## Głowa przy broni z kolbą. Kto tylko trzyma karabin, patrzy w cel z głową prosto; policzek schodzi do kolby na czas strzelania (`_cheek_w`).
+## Pary: mężczyzna, kobieta. Kobiecie broń wypada na wysokości twarzy, więc nie pochyla się do kolby, a z celem w górze odchyla głowę od lunety.
+const CHEEK_TIME := Vector3(0.12, 0.90, 0.45)            ## s: policzek schodzi do kolby, zostaje przy niej po ostatnim strzale, wraca
+const CHEEK_NECK := Vector2(28.0, 6.0)       ## °: skłon szyi, który opuszcza policzek na grzbiet kolby
 const CHEEK_HEAD := -24.0                     ## °: ujemna wartość prostuje głowę do poziomu, żeby wzrok szedł wzdłuż przyrządów
-const CHEEK_ROLL := 22.0                      ## °: naturalny przechył głowy policzkiem ku kolbie na prawym barku
+const CHEEK_ROLL := Vector2(8.0, 0.0)        ## °: przechył czubka głowy ku kolbie
+const ROLL_UP := Vector2(12.0, 27.0)         ## °: przechył czubka głowy od broni z celem w górze (narasta w ROLL_UP_AIM)
+const ROLL_UP_AIM := Vector2(15.0, 50.0)     ## °: kąt celowania, od którego i do którego narasta ROLL_UP
+const ROLL_RUN := 12.0                       ## °: to samo w biegu przodem, gdy tułów pochyla głowę nad kolbę
 const HEAD_FOLLOW_FREE := 0.3                ## ułamek kąta celowania, o który głowa dodatkowo idzie za celem bez kolby przy policzku
 const CHEEK_FOLLOW := 0.45                    ## ułamek kąta celowania, o który głowa dodatkowo idzie za lufą (oko na przyrządach)
-var _weld_w := 0.0                           ## 0..1 wygładzony „policzek przy kolbie” (broń z kolbą w rękach, bez przeładowania i ciosu)
+var _weld_w := 0.0                           ## 0..1 wygładzona „kolba w barku” (broń z kolbą w rękach, bez przeładowania i ciosu)
+var _cheek_w := 0.0                          ## 0..1 wygładzony „policzek przy kolbie”: strzela albo strzelał przed chwilą (CHEEK_TIME)
 ## Celowanie bronią palną (`_brace_back`, `_look_at_aim`): tułów, głowa i broń mieszczą się obok siebie, a rozgrywka liczy wylot po swojemu.
 const HIPS_BACK := Vector2(0.09, 0.18)       ## m: cofnięcie bioder w marszu w kucki przodem / tyłem — klip niesie je 20–28 cm przed kucaniem w miejscu
 const RUN_BACK := 0.05                       ## m: to samo w biegu przodem, żeby tułów mógł zostać pochylony
-const HIPS_UP := Vector3(0.05, 0.015, 0.075) ## m: o tyle wyżej biodra w marszu w kucki / w biegu przodem / tyłem; klipy schodzą 3–10 cm poniżej postawy w miejscu
+const HIPS_UP := Vector3(0.05, 0.015, 0.01)  ## m: o tyle wyżej biodra w marszu w kucki / w biegu przodem / tyłem; klipy schodzą 3–10 cm poniżej postawy w miejscu
 const AIM_LEAD := 0.03                       ## m: najwyżej tyle przed miejscem z rozgrywki zostają barki w ruchu
 const RUN_LEAN := 8.0                        ## °: z celem pionowo w górę tułów w ruchu odchyla się o tyle mniej niż w postoju, bo udo w kroku sięga trzonka kilofa na plecach
 const KNEEL_BACK := 0.05                     ## m: cofnięcie barków w kucaniu w miejscu z bronią długą
@@ -996,7 +1003,9 @@ const WADE_BACK := 0.20                       ## m: najwięcej tyle broń cofa s
 const WADE_SEAT := 0.03                      ## m: brodząc, stopka kolby najwyżej tyle nad stawem barkowym
 const POCKET_Z := Vector2(0.04, 0.01)        ## m: broń długa najwyżej tyle od stawu barkowego ku osi ciała; y — w masce, której pochłaniacz sięga dalej od twarzy
 const GAZE_NECK := 0.42                      ## udział szyi w obrocie głowy ku celowi
-const NECK_LEAN := 30.0                      ## °: boczny przechył szyi, który przesuwa głowę od broni
+const NECK_LEAN := Vector2(15.0, 30.0)       ## °: boczny przechył szyi, który odsuwa głowę od trzymanej broni (mężczyzna, kobieta)
+const NECK_LEAN_CHEEK := Vector2(5.0, 38.0)  ## °: to samo przy strzale: mężczyzna zbliża się do kolby
+const NECK_LEAN_TIGHT := 38.0                ## °: … w biegu przodem i z celem w górze, gdy broń przechodzi najbliżej twarzy
 var _brace_w := 0.0                          ## 0..1 wygładzone „broń palna w rękach” dla powyższych
 var _room := 0.0                             ## m: na tyle cofnięcia barków w `_brace_back` pozwala broń długa
 var _knelt := 0.0                            ## m: o tyle `_brace_back` cofnęła barki w kucaniu; broń za nimi nie idzie
@@ -1011,8 +1020,13 @@ const THUMB_ALONG := {"p64": 24.0, "srut8": 34.0}        ## ° przywiedzenia pra
 const THUMB_OUT := 50.0                      ## ° odwiedzenia lewego kciuka przy pionowym chwycie niesionej broni: prosty kciuk leży obok drewna (`_thumb_out`)
 const CURL_RELAX := 0.30                     ## luźna dłoń: palce naturalnie, lekko ugięte
 const CURL_HOLD := 0.88                      ## dłoń przednia pod łożem: pewne, ścisłe objęcie drewnianego łoża AK-74 bez odstających palców
-const PISTOL_CLAVICLE_FOLLOW := 1.0          ## oburęczny chwyt z przodu: barki podążają za dłońmi także przy zwrocie i celowaniu w górę
-const PISTOL_CLAVICLE_MAX := 75.0            ## limit obrotu obojczyka; długości ramienia i przedramienia pozostają bez zmian
+## Obojczyk przy dłoni na broni (`_grip_shoulder`): x — ułamek kąta ku dłoni, y — najwyżej tyle °. Więcej wysuwa się dopiero wtedy, gdy ręka
+## inaczej nie sięga chwytu, i tylko o tyle, ile jej brakuje. Bark, który zawsze patrzył w dłoń (do 75°), wychodził przed klatkę piersiową.
+const CLAVICLE_FREE := Vector2(0.22, 16.0)
+const CLAVICLE_PISTOL := Vector2(0.30, 22.0)            ## pistolet oburącz: barki lekko wysunięte ku chwytowi
+const CLAVICLE_SWING := Vector2(0.50, 36.0)  ## cios bronią białą: bark idzie z zamachem
+const CLAVICLE_MAX := 75.0                   ## °: ostatnia rezerwa krótkiej ręki; dalej broń zmienia głębokość (`_fit_weapon_grips`)
+const ARM_STRETCH := Vector2(0.84, 0.98)     ## ułamek długości ręki: od x bark pomaga łokciowi, a y ręka już nie przekracza
 const ELBOW_AIM_FWD := 1.0                   ## łokcie przy celowaniu w górę: dodatek „do przodu” kierunku wygięcia (× sin kąta), zob. `_pose_arms`
 ## Kości skrętu rąk (ANIM_QUALITY_PLAN.md A5 pkt 1, tools/glb_twist_bones.py): liście ForeArmTwist w połowie przedramienia i ArmTwist w połowie
 ## ramienia z wagami gradientem po długości kości. Skręt dłoni (pronacja) rozkłada się na nadgarstek i środek przedramienia, zamiast iść
@@ -1121,9 +1135,9 @@ var _arm_last := {}                          ## kość ręki → obrót lokalny 
 var _arm_snap := {}                          ## … zapamiętany w chwili zmiany (początek przejścia)
 var _arm_snap_t := -1.0                      ## s od zmiany, <0 = brak przejścia
 var _arm_snap_len := ARM_SWAP_T              ## s przejścia: krócej, gdy postać stoi (broń schowana albo wyjęta)
-const GUN_SNAP_T := 0.10                     ## s: szybki cios bronią białą zmienia model bez dobycia — ręce z nową bronią dochodzą z poprzedniego chwytu
-const GUN_BACK_T := 0.12                     ## s: … powrót na łoże broni długiej ma dłuższą drogę
-const SNAP_ARC := 0.17                       ## m: o tyle lewa dłoń wracająca na łoże mija broń po zewnętrznej
+const GUN_SNAP_T := 0.12                     ## s: szybki cios bronią białą zmienia model bez dobycia — ręce z nową bronią dochodzą z poprzedniego chwytu
+const GUN_BACK_T := 0.12                     ## s: … powrót lewej dłoni na łoże broni długiej
+const SNAP_ARC := 0.23                       ## m: o tyle lewa dłoń wracająca na łoże mija broń po zewnętrznej
 var _gun_snap := false                       ## przejście po takiej zmianie: broń idzie za prawą dłonią
 var _arm_gun := ""                           ## broń w dłoniach w poprzedniej klatce
 var _hit_side := 0.0                         ## ostatnie trafienie: strona świata (`hit`)
@@ -1331,6 +1345,7 @@ var _foot_tilt := {"Left": 0.0, "Right": 0.0}   ## strona → rad: nachylenie st
 var _foot_pull := {"Left": 0.0, "Right": 0.0}   ## strona → m: przesunięcie stopy wzdłuż osi szkieletu ku ciału (stromy teren, krawędź)
 var _foot_to := {"Left": 0.0, "Right": 0.0}     ## strona → m: wybrane miejsce stopy na postoju (cel `_foot_pull`)
 var _foot_spot := {"Left": [], "Right": []}     ## strona → miejsce, w którym but stoi (`_stand_ground`)
+var _slide_left := 0.0                       ## m, oś szkieletu: tyle model odsunie się jeszcze na postoju (`ground_x_m`)
 var _foot_turn := ""                         ## strona, która właśnie się przestawia na postoju („” — żadna)
 var _foot_even := {"Left": 0.0, "Right": 0.0}   ## strona → 0..1: pod stopą w kroku jest gładkie zbocze (`_reach_slope`)
 var _reach_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → przesunięcie stopy z `_reach_slope`; w locie wygasa z `_terrain_w`
@@ -2576,7 +2591,7 @@ func _pose_face(delta: float, theta: float) -> void:
 		pain_target = lerpf(pain_target, 0.35, smoothstep(0.35, 0.95, dying))
 	elif down_w > 0.1:
 		blink_target = maxf(blink_target, down_w * 0.45)
-	var focus := clampf(maxf(_weld_w * 0.85, combat_w), 0.0, 1.0) * (1.0 - down_w) * (1.0 - scream_w * 0.95)
+	var focus := clampf(maxf(_cheek_w * 0.85, combat_w), 0.0, 1.0) * (1.0 - down_w) * (1.0 - scream_w * 0.95)
 	# Przy krzyku [G] oczy szeroko otwarte (blink poniżej zera unosi powiekę) i dolna powieka lekko napięta; brwi ściąga sam klucz `scream`
 	# (tools/glb_mouth.py). Przy ogłuszeniu zaciśnięte powieki i szczęka
 	blink_target -= SCREAM_WIDE * scream_w
@@ -4140,35 +4155,44 @@ func _arm_ik(side: String, target: Vector3, pole: Vector3) -> void:
 	if roll:
 		_roll_to(m, (tip - mid).normalized(), hl[1], bend)
 
-## `follow_w` 0..1: bark w pełni idzie za dłonią (pistolet oburącz).
-## Chwyt wymaga zasięgu barku i łokcia prowadzącego przedramię ku palcom, zamiast wyginać nadgarstek do tyłu.
+## Miejsce stawu barkowego i kąt obojczyka (rad) przy dłoni w `target`; `follow_w` 0..1 — pistolet oburącz. Bark idzie za dłonią tylko trochę,
+## a gdy ręka się prostuje, dokłada tyle, żeby jej wyprost rósł łagodnie od ARM_STRETCH.x i nie przekroczył ARM_STRETCH.y.
 func _grip_shoulder(side: String, target: Vector3, follow_w: float) -> Array:
-	var reach: float = float(_arm_len[side][0]) + float(_arm_len[side][1])
 	var start := _gp(_b[side + "Arm"]).origin
-	var stretch := target.distance_to(start) / reach
-	var blend := maxf(follow_w, smoothstep(0.80, 0.97, stretch))
-	var follow := lerpf(0.22, PISTOL_CLAVICLE_FOLLOW, blend)
-	if side == "Right":
-		follow *= 1.0 - _seat_w * (1.0 - blend)
-	var max_deg := lerpf(16.0, PISTOL_CLAVICLE_MAX, blend)
 	var clavicle: int = _b[side + "Shoulder"]
 	if clavicle < 0:
-		return [start, follow, max_deg]
+		return [start, 0.0]
 	var c := _gp(clavicle).origin
 	var cur := start - c
 	var to := target - c
 	var axis := cur.cross(to)
-	if cur.length() > 0.001 and to.length() > 0.001 and axis.length() > 0.0001:
-		# wygładzenie przy celu blisko stawu albo prawie naprzeciw obojczyka (np. kucanie ze srut8, dot≈-0,99): bez niego `cur.cross(to)` obraca się o 180° między klatkami
-		var safe := smoothstep(0.03, 0.08, to.length()) * smoothstep(-0.98, -0.78, cur.normalized().dot(to.normalized()))
-		var ang := minf(cur.angle_to(to) * follow * safe, deg_to_rad(max_deg) * safe)
-		if ang > 0.0001:
-			start = c + Basis(axis.normalized(), ang) * cur
-	return [start, follow, max_deg]
+	var arm := cur.length()
+	var far := to.length()
+	if arm < 0.001 or far < 0.001 or axis.length() < 0.0001:
+		return [start, 0.0]
+	var full := cur.angle_to(to)
+	var ease := CLAVICLE_FREE.lerp(CLAVICLE_PISTOL, follow_w)
+	if not _mc.is_empty():
+		ease = ease.lerp(CLAVICLE_SWING, smoothstep(0.0, 0.12, swing_t) * (1.0 - smoothstep(0.80, 1.0, swing_t)))
+	var free := minf(full * ease.x, deg_to_rad(ease.y))
+	if side == "Right":
+		free *= 1.0 - _seat_w
+	var ang := free
+	var reach: float = float(_arm_len[side][0]) + float(_arm_len[side][1])
+	var stretch := sqrt(maxf(arm * arm + far * far - 2.0 * arm * far * cos(full - free), 0.0)) / reach
+	if stretch > ARM_STRETCH.x:
+		var room := ARM_STRETCH.y - ARM_STRETCH.x
+		var soft := reach * (ARM_STRETCH.y - room * exp((ARM_STRETCH.x - stretch) / room))
+		ang = minf(full - acos(clampf((arm * arm + far * far - soft * soft) / (2.0 * arm * far), -1.0, 1.0)), deg_to_rad(CLAVICLE_MAX))
+	# wygładzenie przy celu blisko stawu albo prawie naprzeciw obojczyka (np. kucanie ze srut8, dot≈-0,99): bez niego `cur.cross(to)` obraca się o 180° między klatkami
+	ang *= smoothstep(0.03, 0.08, far) * smoothstep(-0.98, -0.78, cos(full))
+	if ang > 0.0001:
+		start = c + Basis(axis.normalized(), ang) * cur
+	return [start, ang]
 
 func _grip_arm(side: String, hand: Transform3D, pole: Vector3, follow_w := 0.0) -> void:
 	var shoulder := _grip_shoulder(side, hand.origin, follow_w)
-	_reach_clavicle(side, hand.origin, shoulder[1], shoulder[2])
+	_reach_clavicle(side, hand.origin, shoulder[1])
 	_arm_ik(side, hand.origin, _grip_pole(side, hand, pole))
 
 func _grip_pole(side: String, hand: Transform3D, pole: Vector3) -> Vector3:
@@ -4359,24 +4383,14 @@ func _rest_clavicles() -> void:
 		if c >= 0:
 			_sk.set_bone_pose_rotation(c, _sk.get_bone_rest(c).basis.get_rotation_quaternion())
 
-## Obojczyk podąża za ręką: bark przesuwa się ku celowi dłoni o ułamek `w` kąta (najwyżej `max_deg`). Wołać przed IK ręki.
-func _reach_clavicle(side: String, target: Vector3, w: float, max_deg := 16.0) -> void:
+## Obojczyk obraca się ku celowi dłoni o `ang` (rad, z `_grip_shoulder`). Wołać przed IK ręki.
+func _reach_clavicle(side: String, target: Vector3, ang: float) -> void:
 	var c: int = _b[side + "Shoulder"]
-	if c < 0:
+	if c < 0 or ang <= 0.0001:
 		return
 	var o := _gp(c).origin
-	var cur_v := _gp(_b[side + "Arm"]).origin - o
-	var to_v := target - o
-	if cur_v.length() < 0.001 or to_v.length() < 0.001:
-		return
-	var cur := cur_v.normalized()
-	var to := to_v.normalized()
-	var axis := cur.cross(to)
-	if axis.length() < 0.001:
-		return
-	var safe := smoothstep(0.03, 0.08, to_v.length()) * smoothstep(-0.98, -0.78, cur.dot(to))
-	var ang := minf(cur.angle_to(to) * w * safe, deg_to_rad(max_deg) * safe)
-	if ang > 0.0001:
+	var axis := (_gp(_b[side + "Arm"]).origin - o).cross(target - o)
+	if axis.length() > 0.0001:
 		_rot_world(c, axis.normalized(), ang)
 
 ## Układ anatomiczny dłoni z siatki i kości palców modelu: zbiera wierzchołki całej dłoni WRAZ Z PALCAMI (`Hand` + 15 kości `Hand*1..3`,
@@ -5114,6 +5128,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var weld_on := armed and _down < 0.2 and reload_t < 0.0 and bow.brace <= 0.0 and draw_t < 0.0 and swing_t < 0.0 and throw_t < 0.0 and place_t < 0.0 and _stun_s < 0.25 and _scream_w < 0.25 \
 			and bool((WEAPON_POSE.get(_gun_key, {}) as Dictionary).get("shoulder", false))
 	_weld_w = move_toward(_weld_w, 1.0 if weld_on else 0.0, delta / 0.15)
+	var sighting := weld_on and _shot_age < CHEEK_TIME.y
+	_cheek_w = move_toward(_cheek_w, 1.0 if sighting else 0.0, delta / (CHEEK_TIME.x if sighting else CHEEK_TIME.z if weld_on else 0.15))
 	_brace_w = move_toward(_brace_w, 1.0 if armed and _gun_key != "maczeta" and _gun_key != "kilof" else 0.0, delta / 0.25)
 	_long_w = move_toward(_long_w, 1.0 if armed and _long_gun(_gun_key) else 0.0, delta / 0.25)
 	# w lewo tułów zwrócony ku kamerze wystawiał prawy bark z kolbą przed twarz; z celem w górę lewa ręka sięga łoża, a trzonek kilofa mija udo
@@ -5423,12 +5439,8 @@ func _step_in(low: bool, back: bool, landed: bool) -> void:
 	var k := 0.0
 	if not landed:
 		# zwrot: chwila podpory, w której stopa klipu jest tam, gdzie teraz stoi
-		var mid := 0.0
-		if back:
-			var sd := _stride_of("crouch_back" if low else "run_back")
-			mid = float(sd[1 if side == "Left" else 2]) - _origin_x if sd.size() > 2 and not low else 0.0
-		var a := (float(e[3]) if back else float(e[2])) - mid
-		var b := (float(e[2]) if back else float(e[3])) - mid
+		var a := float(e[3]) if back else float(e[2])
+		var b := float(e[2]) if back else float(e[3])
 		k = clampf((float(_foot_tgt[side].x) - a) / (b - a), 0.0, 0.6) if absf(b - a) > 0.05 else 0.0
 	if back:
 		_back_ph = fposmod(0.25 - (float(e[1]) - k * span), 1.0)
@@ -5461,15 +5473,14 @@ func _step_rate(delta: float, anim: String, speed: float, eff_back := false) -> 
 		return old
 	var stride := float(sd[0])
 	var v := speed / WP_PER_M
-	var back_mocap := 1.0 if (anim == "run" and eff_back) else 0.0
 	var back_low := 1.0 if (anim == "crouch_walk" and eff_back) else 0.0
 	var limp_mocap := _limp_w() if (anim == "run" and not eff_back) else 0.0
 	var back := GAIT_BACK if eff_back else 1.0
 	var steep := 1.0 + STEEP_CADENCE * terrain_steep            # stromy teren (char3d `_terrain_pose`): krótszy krok w szybszym tempie
-	var c_hi := float(g[3]) * lerpf(1.0, 1.42, maxf(back_mocap, limp_mocap))
+	var c_hi := float(g[3]) * lerpf(1.0, 1.42, limp_mocap)
 	var c := clampf(float(g[0]) + float(g[1]) * v, float(g[2]), c_hi) * back * steep
 	var k_min := float(g[4]) * (1.0 - STEEP_STRIDE * terrain_steep)
-	var k_max := lerpf(lerpf(lerpf(float(g[5]), 1.72, limp_mocap), 2.65, back_mocap), BACK_LOW_STRIDE, back_low) # utykanie ma krótszy krok niż pełny sprint; bieg tyłem trzyma 100STYLE bez poślizgu
+	var k_max := lerpf(lerpf(float(g[5]), 1.72, limp_mocap), BACK_LOW_STRIDE, back_low)      # utykanie i marsz tyłem w kucaniu mają w nagraniu krótki krok
 	var k := clampf(v / maxf(c * stride, 0.001), k_min, k_max)
 	c = clampf(v / (stride * k), float(g[2]), c_hi * back * steep)
 	var rate := STRIDE_RATE * (16.0 if eff_back != (_back_w > 0.5) or (_back_w > 0.01 and _back_w < 0.99) else 1.0)
@@ -5695,7 +5706,8 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 				_phase += minf(adv, to_hold)
 	_strain_w = move_toward(_strain_w, 1.0 if (anim == "push" and push_strain) else 0.0, delta / 0.25)
 	var back_t := 0.04 if absf(_face - px_flip) > 0.001 else RUN_BLEND_TIME
-	_back_w = move_toward(_back_w, 1.0 if eff_back else 0.0, delta / back_t)
+	if anim == "run" or anim == "crouch_walk" or _moving_share() < 0.02:      # po zatrzymaniu krok gaśnie w swoim kierunku: klip przodem nie szarpie nogą
+		_back_w = move_toward(_back_w, 1.0 if eff_back else 0.0, delta / back_t)
 	if anim == "run":
 		var jog_tgt := 1.0 if wade_depth > 0.05 else (1.0 - smoothstep(JOG_SPEED[0], JOG_SPEED[1], speed))
 		_jog_w = move_toward(_jog_w, jog_tgt, delta / RUN_BLEND_TIME)
@@ -5956,9 +5968,8 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	if w_run > 0.3 and _back_w > 0.3 and stand > 0.5:
 		var bw_t := w_run * _back_w * stand
 		var is_cb := float(_aw.get("crouch_walk", 0.0)) > 0.35
-		if not is_cb:
-			drop += 0.065 * bw_t
-		bob -= (0.058 if not is_cb else 0.038) * absf(sin(_back_ph * TAU)) * bw_t
+		if is_cb:                                                 # bieg tyłem ma ugięcie w podporze i lot we własnym klipie
+			bob -= 0.038 * absf(sin(_back_ph * TAU)) * bw_t
 		# z bronią przy ramieniu góra ciała zostaje spokojna: pełne kołysanie przesuwało bark o 20 cm w głąb na krok, a z nim broń i łokieć
 		var sway := bw_t * (0.30 if _armed_now else 0.8)
 		_rot_world(_b["Spine1"], Vector3.RIGHT, deg_to_rad(10.0) * cos(_back_ph * TAU) * sway)
@@ -6064,18 +6075,20 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
 	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
 	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
-	# przy stromym celowaniu w górę (>30°..72°), silnym odrzucie po trafieniu (`_hr_x.x`), twardym lądowaniu lub hamowaniu policzek naturalnie odrywa się od kolby (głowa zostaje w strefie trafień)
-	var steep_up := smoothstep(deg_to_rad(30.0), deg_to_rad(72.0), theta)
+	# w biegu przodem, z celem w górze, przy silnym odrzucie po trafieniu (`_hr_x.x`), twardym lądowaniu i hamowaniu policzek odrywa się od kolby
+	# (głowa zostaje w strefie trafień)
 	var hit_lift := clampf(absf(_hr_x.x) / 12.0, 0.0, 1.0)
 	var land_lift := clampf(0.75 * sin(PI * clampf(land_t, 0.0, 1.0)) * land_str, 0.0, 1.0) if land_t >= 0.0 else 0.0
 	var stop_lift := clampf(0.55 * sin(PI * clampf(_stop_t, 0.0, 1.0)) * _stop_k, 0.0, 1.0) if _stop_t >= 0.0 else 0.0
 	var start_lift := clampf(0.55 * _start_drive() * _start_k, 0.0, 1.0) if _start_t >= 0.0 else 0.0
-	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - maxf(maxf(hit_lift, land_lift), maxf(stop_lift, start_lift))) * (1.0 - _limp_a * (1.0 - _fire_hold))
-	var fem_cw := 1.0 if _char_name.begins_with("female") else 0.0
+	var fem := 1.0 if _char_name.begins_with("female") else 0.0
+	var run_w := gait.x * (1.0 - _back_w)
+	var up_w := smoothstep(deg_to_rad(ROLL_UP_AIM.x), deg_to_rad(ROLL_UP_AIM.y), theta)
+	var tight := maxf(run_w, up_w)
+	var cw := smoothstep(0.0, 1.0, _cheek_w) * (1.0 - tight) * (1.0 - maxf(maxf(hit_lift, land_lift), maxf(stop_lift, start_lift))) * (1.0 - _limp_a * (1.0 - _fire_hold))
 	if cw > 0.001:                                                # Q6: policzek przy kolbie
-		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK + 9.0 * fem_cw) * cw * aim_k)
-		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD - 6.0 * fem_cw)) * cw * aim_k)
-		_rot_world(_b["Head"], Vector3.RIGHT, -deg_to_rad(CHEEK_ROLL + 5.0 * fem_cw) * cw * aim_k)
+		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(lerpf(CHEEK_NECK.x, CHEEK_NECK.y, fem)) * cw * aim_k)
+		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD - 6.0 * fem)) * cw * aim_k)
 	# wzrok za celem: bez kolby (pistolet, broń biała, stromy kąt w górę) głowa idzie mocniej za kątem, z kolbą oddaje odchylenie
 	# kręgosłupa przy celowaniu w górę (`SPINE_AIM_UP` — trzy kości), inaczej oko uciekało ponad lufę.
 	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - cw) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * cw
@@ -6088,7 +6101,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_rot_world(_b["Neck"], Vector3.UP, yaw_err * 0.42 * aim_k)
 		_rot_world(_b["Head"], Vector3.UP, yaw_err * 0.58 * aim_k)
 	if aim_k > 0.01 and _brace_w > 0.0:
-		_look_at_aim(theta, deg_to_rad(head_hit), deg_to_rad(CHEEK_ROLL + 5.0 * fem_cw) * _weld_w, _brace_w * aim_k * (1.0 - maxf(_scream_body, _stun_s)))
+		var side := lerpf(lerpf(lerpf(NECK_LEAN.x, NECK_LEAN.y, fem), lerpf(NECK_LEAN_CHEEK.x, NECK_LEAN_CHEEK.y, fem), cw), NECK_LEAN_TIGHT, tight)
+		var roll := maxf(lerpf(ROLL_UP.x, ROLL_UP.y, fem) * up_w, ROLL_RUN * run_w) * _weld_w - lerpf(CHEEK_ROLL.x, CHEEK_ROLL.y, fem) * cw
+		_look_at_aim(theta, deg_to_rad(head_hit), deg_to_rad(roll), deg_to_rad(side), _brace_w * aim_k * (1.0 - maxf(_scream_body, _stun_s)))
 	# wzrok na tym, co robią dłonie: ekran skanera, opatrunek na przedramieniu, ładunek na ziemi
 	if _scan_w > 0.001:
 		var sc := _scan_w * stand
@@ -6196,13 +6211,13 @@ func _seat_shoulder(barrel: Vector3, shift: float) -> void:
 	_rot_world(_b["RightShoulder"], arm.cross(barrel).normalized(), shift / arm.length())
 
 ## Głowa patrzy w cel niezależnie od pochylenia tułowia; część kąta oddaje oczom.
-## `roll` — przechył czubka głowy od broni. Szyja bierze stałą część obrotu, więc głowa cofa się znad chwytu, i odchyla się w bok od broni.
-func _look_at_aim(theta: float, nod: float, roll: float, w: float) -> void:
+## `roll` — przechył czubka głowy od broni. Szyja bierze stałą część obrotu, więc głowa cofa się znad chwytu, i odchyla się w bok od broni o `side`.
+func _look_at_aim(theta: float, nod: float, roll: float, side: float, w: float) -> void:
 	var fwd := Vector3.RIGHT.rotated(Vector3.BACK, theta * (0.6 if theta < 0.0 else 0.85) + nod)
 	var up := Vector3.BACK.cross(fwd).rotated(fwd, -roll)
 	var head := _gp(_b["Head"]).basis
 	var turn := Quaternion.IDENTITY.slerp((Basis(up.cross(fwd), up, fwd) * head.orthonormalized().inverse()).get_rotation_quaternion(), w)
-	var lean := Basis(Vector3.RIGHT, -deg_to_rad(NECK_LEAN) * w)
+	var lean := Basis(Vector3.RIGHT, -side * w)
 	_set_global_basis(_b["Neck"], lean * Basis(Quaternion.IDENTITY.slerp(turn, GAZE_NECK)) * _gp(_b["Neck"]).basis)
 	_set_global_basis(_b["Head"], Basis(turn) * head)
 
@@ -6772,10 +6787,6 @@ func _stretch_x(side: String, x: float) -> float:
 	var out := x
 	if absf(_stride_k - 1.0) > 0.001:
 		out += (out - float(sm[0])) * (_stride_k - 1.0) * float(sm[1]) * lerpf(1.0, _clip_w, _back_w)      # tyłem razem z klipem: po lądowaniu bez rozkroku w jednej klatce
-	# Bieg tyłem (100STYLE Swat_BR): środek toru stóp leży ~20 cm przed biodrami; wyrównanie do środka `run` eliminuje uskok przy zwrocie.
-	var wb_run := float(_clip_ws.get("run_back", 0.0)) / maxf(_clip_w, 0.0001) if _clip_w > 0.0 else 0.0
-	if wb_run > 0.001:
-		out -= (float(sm[0]) - _origin_x) * wb_run * _clip_w
 	return out
 
 ## Grunt pod stopą o kostce w `x` (oś szkieletu) z sondy: [px w górę względem stóp ciała albo NAN, nachylenie (rad, + czubek w górę)].
@@ -6939,6 +6950,10 @@ func _pull_stand(side: String, x: float, z: float, base: float, limit: float, sl
 		_foot_pull[side] = to
 		return raw + to
 	var now := clampf(pull - slid, -FOOT_PULL_MAX, FOOT_PULL_MAX)
+	# bieg tyłem: stopa zatrzymana w locie ląduje od razu tam, gdzie będzie stała, gdy model się odsunie — nie wraca na górny stopień po swoją kolej
+	if _back_w > 0.5 and _no_step_t < 0.3 and _run_shares().z < 0.3 and float(_foot_tgt[side].y) - _ankle_y > 2.0 * PLANT_UP and is_nan(float(_plant[side])):
+		_foot_pull[side] = move_toward(now, clampf(to + _slide_left, -FOOT_PULL_MAX, FOOT_PULL_MAX), STEP_RATE * delta)
+		return raw + float(_foot_pull[side])
 	if absf(now - to) > 0.02 and _foot_turn.is_empty():
 		_foot_turn = side
 	if _foot_turn == side or absf(now - to) <= 0.02:
@@ -7370,6 +7385,7 @@ func _terrain_pose(delta: float) -> void:
 	var x_to := 0.0 if stepping else base.y      # rusza: od razu wraca nad ciało
 	ground_x_m = move_toward(ground_x_m, x_to, STAND_RATE * delta) if delta < 0.1 else x_to
 	var slid := (ground_x_m - x_was) * _to_px(Vector3.RIGHT).x / WP_PER_M
+	_slide_left = (x_to - ground_x_m) * _to_px(Vector3.RIGHT).x / WP_PER_M
 	var base_abs := _body_y - base.x
 	var touched := is_nan(_root_abs)                              # pierwsza klatka na ziemi
 	var root_was := base_abs if touched else _root_abs
@@ -8187,7 +8203,6 @@ func _pose_legs(e: float) -> void:
 			target.y = maxf(target.y - cb_ground_drop, _ankle_y) # stopa w biegu nie zapada się pod podłoże, a w marszu tyłem w kucaniu jedna stoi
 			# tyłem stopa idzie nisko: w nagraniu unosi się zbyt wysoko przed ciałem
 			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.045), back_low)
-			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.095), back_run_w)
 			if wade_depth > 0.02:
 				# brodzenie: opór wody, więc stopa unosi się niżej
 				var raw_lift := maxf(target.y - _ankle_y, 0.0)
@@ -8272,9 +8287,10 @@ func _pose_legs(e: float) -> void:
 			if back_low > 0.001:                                  # marsz tyłem w kucaniu: odepchnięcie ze śródstopia, bez zadartych palców
 				var push := lerpf(-4.0, -8.0, smoothstep(-0.05, 0.25, target.x - _origin_x))
 				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(push) + grade) * stand_b).orthonormalized(), back_low)
-			if back_run_w > 0.001:                                # bieg tyłem: tylna stopa ląduje na śródstopiu
+			if back_run_w > 0.001:                                # bieg tyłem: tylna stopa ląduje na śródstopiu; w wymachu stopa idzie za golenią, jak w klipie
 				var land := lerpf(-6.0, -22.0, smoothstep(-0.15, 0.30, _origin_x - target.x))
-				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(land) + grade) * stand_b).orthonormalized(), back_run_w)
+				var high := smoothstep(0.02, 0.12, target.y - _ankle_y - float(_foot_g[side]) * _terrain_w)
+				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(land) + grade) * stand_b).orthonormalized(), back_run_w * (1.0 - high))
 			flat = flat.slerp(stand_b, maxf(0.62 * _limp_run(), 0.80 * smoothstep(0.40, 0.54, _throw_u) * (1.0 - smoothstep(0.62, 0.90, _throw_u)) * _throw_w))
 			if _act_kind == "generator":
 				flat = flat.slerp(stand_b, act_leg)
@@ -8541,7 +8557,7 @@ func _pose_arms(theta: float) -> void:
 	_pole_free = maxf(stun, draw_env * (1.0 - smoothstep(0.50, 0.70, draw_t)) if melee else draw_env)      # dłoń z bronią białą schodzi do ciała: nadgarstek znów prowadzi łokieć, bo sam biegun leży tam prawie w osi ręki
 	if swinging and _gun_key == "maczeta":
 		pole_r = pole_r.lerp(SLASH_POLE, smoothstep(0.16, 0.34, swing_t) * (1.0 - smoothstep(0.66, 0.90, swing_t)))
-	var clav := (1.0 - rl_env) * (1.0 - draw_env) * (1.0 - scan) if pistol else 0.0      # oburącz z przodu barki idą za dłońmi
+	var clav := (1.0 - rl_env) * (1.0 - draw_env) * (1.0 - scan) if pistol else 0.0      # oburącz z przodu barki lekko idą za dłońmi
 	var rh := _right_weapon_hand(gx, wp)
 	_grip_arm("Right", rh, Basis(Vector3.BACK, up_r) * pole_r + Vector3(ELBOW_AIM_FWD * sin(up_r), 0.0, 0.0), clav)
 	var bow_held := _gun_key == "ciegno6"
@@ -8603,7 +8619,7 @@ func _reach(side: String, to: Transform3D, pole: Vector3, w: float, curl: float,
 		_sk.set_bone_pose_rotation(clav, _sk.get_bone_pose_rotation(clav).slerp(_sk.get_bone_rest(clav).basis.get_rotation_quaternion(), w))
 	var pos := hand.origin.lerp(to.origin, w)
 	var shoulder := _grip_shoulder(side, pos, 0.0)
-	_reach_clavicle(side, pos, float(shoulder[1]) * w, shoulder[2])
+	_reach_clavicle(side, pos, float(shoulder[1]) * w)
 	_arm_ik(side, pos, pole_w)
 	_set_hand(side, hand.basis.orthonormalized().slerp(to.basis.orthonormalized(), w), lerpf(1.0, hand_w, w))
 	_curl[side] = lerpf(_curl[side], curl, w)

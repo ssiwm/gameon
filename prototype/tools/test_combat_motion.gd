@@ -1,5 +1,5 @@
 extends SceneTree
-## Regresje akcji: odzyskanie fazy ze snapshotu, przerwanie, kontakt kilofa, stopy i mechanika części.
+## Regresje akcji: odzyskanie fazy ze snapshotu, przerwanie, kontakt kilofa, stopy i mechanika części, postawa z bronią (barki, głowa).
 ## godot --headless --path prototype -s tools/test_combat_motion.gd
 const Char3D := preload("res://scripts/char3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
@@ -261,6 +261,67 @@ func face_clear() -> void:
 					check("%s: stopka nad barkiem (%.1f cm przy %d°)" % [name, over * 100.0, over_at], over < 0.06)
 		p.free()
 
+## Trzymana broń: bark nie wychodzi przed klatkę piersiową. Obojczyk w postoju z celem na wprost odchyla się od spoczynku najwyżej o tyle ° (lewy,
+## prawy); dalej wysuwa się tylko ręka, która inaczej nie sięga. Dawniej patrzył w dłoń: P-83 45–70 i 75, karabin w lewo 75.
+const CLAVICLE := {"p64": Vector2(26.0, 42.0), "m83": Vector2(42.0, 35.0), "srut8": Vector2(44.0, 35.0), "sokol6": Vector2(42.0, 35.0)}
+const HEAD_TILT := 3.0                       ## °: przechył głowy, która tylko trzyma cel (dawniej 23–29)
+const HEAD_STOCK := Vector2(4.0, 10.0)       ## °: mężczyzna w serii pochyla głowę ku kolbie; kobiecie broń wypada na wysokości twarzy
+const HEAD_STEP := 4.0                       ## ° na klatkę: najszybciej ok. 1,7
+
+## Obrót kości względem spoczynku w układzie postaci (x — przód, y — góra, z — prawa strona).
+func turned(p: Char3D, bone: String) -> Basis:
+	var b: int = p._b[bone]
+	return p._gp(b).basis.orthonormalized() * p._sk.get_bone_global_rest(b).basis.orthonormalized().inverse()
+
+func clavicle(p: Char3D, side: String) -> float:
+	var from: int = p._b[side + "Shoulder"]
+	var to: int = p._b[side + "Arm"]
+	var now: Vector3 = turned(p, "Spine2").inverse() * (p._gp(to).origin - p._gp(from).origin)
+	return rad_to_deg(now.angle_to(p._sk.get_bone_global_rest(to).origin - p._sk.get_bone_global_rest(from).origin))
+
+func head_tilt(p: Char3D) -> float:
+	var up := turned(p, "Head") * Vector3.UP
+	return rad_to_deg(atan2(up.z, up.y))
+
+## Postawa z bronią: barki na miejscu, głowa prosto. Policzek schodzi do kolby dopiero w serii i zaraz po niej wraca, bez przeskoku.
+func posture() -> void:
+	for look in LOOKS:
+		var p := Char3D.new()
+		p.life_seed = 77
+		root.add_child(p)
+		p.setup(look, "p64")
+		p._set_on_screen(true)
+		for gun: String in CLAVICLE:
+			p.set_gun(gun)
+			for face in [1.0, -1.0]:
+				var name := "%s %s %+d" % [look, gun, int(face)]
+				for degrees in [-30, 0]:
+					for i in 40:
+						p.update(1.0 / 60.0, "idle", face, Vector2.from_angle(-deg_to_rad(degrees)) * Vector2(face, 1.0), 0.0)
+					check("%s: głowa prosto przy celu %d° (%+.0f°)" % [name, degrees, head_tilt(p)], absf(head_tilt(p)) <= HEAD_TILT)
+				var arms := Vector2(clavicle(p, "Left"), clavicle(p, "Right"))
+				check("%s: barki przy klatce piersiowej (L %.0f°, P %.0f°)" % [name, arms.x, arms.y], arms.x <= CLAVICLE[gun].x and arms.y <= CLAVICLE[gun].y)
+				if gun == "p64":
+					continue
+				var held := head_tilt(p)
+				var step := 0.0
+				var low := 0.0
+				var was: Quaternion = p._gp(p._b["Head"]).basis.get_rotation_quaternion()
+				for i in 130:                                     # seria 6 strzałów co 0,1 s, potem spokój
+					if i < 36 and i % 6 == 0:
+						p.shot_fired()
+					p.fire_t = (i % 6 if i < 36 else i - 30) / 60.0 if i < 66 else -1.0
+					p.update(1.0 / 60.0, "idle", face, Vector2(face, 0.0), 0.0)
+					var now: Quaternion = p._gp(p._b["Head"]).basis.get_rotation_quaternion()
+					step = maxf(step, rad_to_deg(now.angle_to(was)))
+					was = now
+					if i == 35:
+						low = head_tilt(p)
+				check("%s: w serii głowa przy kolbie (%+.0f°)" % [name, low], absf(low) <= HEAD_TILT if look.begins_with("female") else low >= HEAD_STOCK.x and low <= HEAD_STOCK.y)
+				check("%s: po serii głowa wraca (%+.1f°, przed nią %+.1f°)" % [name, head_tilt(p), held], absf(head_tilt(p) - held) <= 1.0)
+				check("%s: głowa w serii i po niej bez przeskoku (%.1f° na klatkę)" % [name, step], step <= HEAD_STEP)
+		p.free()
+
 ## Warkocz stojącej w miejscu postaci nie drży: koniec nie zawraca co klatkę o więcej niż 2 mm.
 func braid_still() -> void:
 	for look in ["female_medic", "female_scav"]:
@@ -303,6 +364,7 @@ func _process(_delta: float) -> bool:
 	stored_parts()
 	head_back()
 	face_clear()
+	posture()
 	braid_still()
 	print("FOOT ", foot_at)
 	print("COMBAT max aim %.3f deg, floor penetration %.5f m, foot drift %.5f m" % [worst_aim, worst_floor, worst_foot])

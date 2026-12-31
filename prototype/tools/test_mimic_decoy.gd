@@ -3,6 +3,7 @@ extends "res://tools/test_mimic_view.gd"
 ## Stojący i powalony rysują się modelem gracza w stroju, twarzy i z bronią bota, i to jedno ciało. Demaskacja nie zmienia pozy: model wroga
 ## przejmuje kości, strój i sprzęt, bez skoku kości przez całą przemianę. Potem ma inną sylwetkę, stoi przodem do gracza, zanim ruszy
 ## (także do gracza za plecami), a kilof i plecak spadają. Restart i śmierć od jednego strzału w przebraniu nie zostawiają drugiego ciała.
+## W świetle latarki patrzy w nie i odwraca twarz, a połysk oczu przez cały ten ruch mieści się w obrysie głowy (oba zwroty, oba kierunki światła).
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927
 const Glint := preload("res://tools/glint_check.gd")
 const JUMP := 3.0            ## px na klatkę: najwięcej, o ile kość rusza się w przemianie względem ciała
@@ -151,25 +152,32 @@ func _run() -> void:
 	var dark: bool = not glint.call()
 	_ok(dark, "w mroku oczy nie świecą")
 	var ways := {}
-	for from: float in [_side, -_side]:       # światło z obu stron: raz z przodu, raz zza pleców
-		_e._beh.set("_lit_t", 99.0)
-		_e._beh.set("_lit_dx", from * 60.0)
-		_e._beh.set("_lit", 1.0)
-		var top := 0.0
-		var worst := 0.0
-		var out := 0.0
-		for i in 12:
-			await _frames(4)
-			top = maxf(top, _glint_seen(d))
-			worst = maxf(worst, _glint_gap(d))
-			out = maxf(out, _glint_spill(d))
-		_ok(glint.call() and top > 0.6 and worst < 0.015 and out <= 0.1, "światło %s: najpierw patrzy w nie i błyska oczami (widać %.2f, połysk %.0f mm od twarzy, poza głową %.0f%% brzegu)" % ["zza pleców" if d._lit_back else "z przodu", top, worst * 1000.0, out * 100.0])
-		ways[d._lit_back] = true
-		await _frames(40)
-		_ok(_glint_seen(d) < 0.05, "potem odwraca twarz i oczu nie widać (%.2f)" % _glint_seen(d))
-		_e._beh.set("_lit", 0.0)
-		await _frames(60)
-	_ok(ways.size() == 2, "sprawdzone światło z przodu i zza pleców")
+	for face: float in [1.0, -1.0]:              # przebrany zwrócony w prawo i w lewo
+		_e._view_facing = face
+		await _frames(30)
+		for from: float in [face, -face]:       # światło z obu stron: raz z przodu, raz zza pleców
+			_e._beh.set("_lit_t", 99.0)
+			_e._beh.set("_lit_dx", from * 60.0)
+			_e._beh.set("_lit", 1.0)
+			var top := 0.0
+			var worst := 0.0
+			var out := 0.0
+			for i in 34:                             # obrót ku światłu, spojrzenie i odwrócenie twarzy (enemy3d.gd LOOK_IN … LOOK_OUT)
+				await _frames(2)
+				if i % 6 == 5 and glint.call():
+					top = maxf(top, _glint_seen(d))
+					worst = maxf(worst, _glint_gap(d))
+				if i < 10 or i % 6 == 5 or i > 23:
+					out = maxf(out, _glint_spill(d))
+			var way := "%s, zwrot w %s" % ["zza pleców" if d._lit_back else "z przodu", "prawo" if face > 0.0 else "lewo"]
+			_ok(top > 0.6 and worst < 0.015 and out <= 0.1, "światło %s: najpierw patrzy w nie i błyska oczami (widać %.2f, połysk %.0f mm od twarzy, od obrotu do odwrócenia twarzy najwyżej %.0f%% brzegu poza głową)" % [way, top, worst * 1000.0, out * 100.0])
+			ways[[face, d._lit_back]] = true
+			await _frames(20)
+			_ok(_glint_seen(d) < 0.05, "potem odwraca twarz i oczu nie widać (%.2f)" % _glint_seen(d))
+			_e._beh.set("_lit", 0.0)
+			await _frames(60)
+	_ok(ways.size() == 4, "sprawdzone światło z przodu i zza pleców w obu zwrotach")
+	_e._view_facing = 1.0
 	# demaskacja: po obu stronach
 	for sd: float in [-1.0, 1.0]:
 		_side = sd

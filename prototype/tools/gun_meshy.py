@@ -260,7 +260,9 @@ GUNS = {
 # części trafia w `at` ("top" — środek górnej krawędzi, "rear" — środek tylnej ściany).
 PARTS = {
     "m83_rpk40": {"base": "m83", "kind": "solo", "src": "m83_rpk40.glb", "hides": ["mag"], "mount": "frame", "tris": 9000,
-                  "rot": [("z", 90.0), ("x", 90.0), ("y", -25.0)], "stretch": (0.8, 0.6, 1.0), "fit": ("z", 235.0), "at": (428.0, 0.0, -31.0), "anchor": "top"},
+                  # model z Meshy ma na górze stalową szyjkę (45 mm): siedzi cała w gnieździe, na wierzchu zostaje sam bakelit — ucho zaczepu
+                  # równo ze spodem komory (z −31), u góry tak głęboki jak magazynek fabryczny (75 mm), widać go 24 cm wobec 19 cm fabrycznego
+                  "rot": [("z", 90.0), ("x", 90.0), ("y", -25.0)], "stretch": (0.767, 0.432, 1.0), "fit": ("z", 285.0), "at": (441.6, 0.0, 14.0), "anchor": "top"},
     "m83_drum75": {"base": "m83", "kind": "solo", "src": "m83_drum75.glb", "hides": ["mag"], "mount": "frame", "tris": 12000,
                    # jak w RPK (opis od użytkownika 2026-12-06): oś bębna równoległa do lufy — płaski walec poprzecznie, czoło z kluczem
                    # do przodu; od przodu pionowo i symetrycznie (bez przechyłu na bok); pochylony dołem do przodu o 17° (ok. 73° do lufy);
@@ -280,9 +282,9 @@ PARTS = {
     "p64_supp": {"base": "p64", "kind": "variant", "src": "p64_supp.glb", "comp": "supp", "hides": [], "mount": "muzzle",
                  "boxes": [(189.0, INF, -INF, INF, -INF, INF)], "cut": [("x", 189.0)], "s_range": (1.3, 2.2), "dx_range": (-60.0, 61.0),
                  "stretch_x": (1.9, 190.0)},                       # z Meshy 7 cm — wydłużony do ok. 14 cm jak dawny tłumik i prawdziwe pistoletowe
-    "p64_stock": {"base": "p64", "kind": "variant", "src": "p64_stock.glb", "comp": "stock", "hides": [], "mount": "frame",
-                  "boxes": [(-INF, 3.0, -INF, INF, -INF, INF), (-INF, 24.0, -INF, INF, -INF, -100.0)], "cut": [("x", 3.0)],
-                  "s_range": (1.5, 3.0), "dx_range": (-450.0, 1.0)},
+    # kolba na stalowej obejmie dołu chwytu (`clamp_stock`): zawias tuż za chwytem, magazynek ma wolną drogę
+    "p64_stock": {"base": "p64", "kind": "variant", "src": "p64_stock.glb", "comp": "stock", "hides": [], "mount": "frame", "clamp": True,
+                  "tris": 10000, "s_range": (1.5, 3.0), "dx_range": (-450.0, 1.0)},
     # SPREAD-12: bęben 30 = bęben bazy powiększony o 15% wokół szyjki (ta sama orientacja co w bazie)
     "sp12_drum30": {"base": "spread12", "kind": "variant", "src": "spread12.glb", "comp": "mag", "hides": ["mag"], "mount": "frame",
                     "scale": (1.15, (455.0, 0.0, -35.0)), "boxes": [(388.0, 522.0, -INF, INF, -INF, -35.0)]},
@@ -975,6 +977,103 @@ def unbend(ob, specs):
     ob.data.update()
 
 
+def flat_uv(ob, at, normal, r):
+    """Mapa UV płaskiego miejsca tekstury źródła: (środek uv, macierz 2×2 uv/mm w osiach stycznych, osie) z trójkątów w promieniu `r` od `at`."""
+    me = ob.data
+    n = len(me.polygons)
+    cen, nor = np.empty(n * 3), np.empty(n * 3)
+    me.polygons.foreach_get("center", cen)
+    me.polygons.foreach_get("normal", nor)
+    nrm = np.array(normal, dtype=float) / np.linalg.norm(normal)
+    near = np.nonzero((np.linalg.norm(cen.reshape(-1, 3) - np.array(at), axis=1) < r) & (nor.reshape(-1, 3) @ nrm > 0.95))[0]
+    loops = [l for i in near for l in me.polygons[i].loop_indices]
+    uv = np.array([me.uv_layers.active.data[l].uv[:] for l in loops])
+    co = np.array([me.vertices[me.loops[l].vertex_index].co[:] for l in loops]) - np.array(at)
+    a = np.cross(nrm, [1.0, 0.0, 0.0] if abs(nrm[0]) < 0.8 else [0.0, 1.0, 0.0])
+    a /= np.linalg.norm(a)
+    m = np.linalg.lstsq(np.stack([co @ a, co @ np.cross(nrm, a), np.ones(len(co))], 1), uv, rcond=None)[0]
+    print("FLAT UV", at, len(near), "błąd", np.abs(np.stack([co @ a, co @ np.cross(nrm, a), np.ones(len(co))], 1) @ m - uv).max().round(4))
+    return m[2], m[:2]
+
+
+def carve(ob, boxes, uv, grain):
+    """Odejmuje bryły od zamkniętej siatki (boolean); ścianki cięcia biorą teksturę z płaskiego miejsca `uv` (`flat_uv`), `grain` razy gęściej."""
+    c, m = uv
+    for b in boxes:
+        lo, hi = [max(b[i], -400.0) for i in (0, 2, 4)], [min(b[i], 400.0) for i in (1, 3, 5)]
+        me = bpy.data.meshes.new("cut")
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        for v in bm.verts:
+            v.co = Vector([(lo[i] + hi[i]) * 0.5 + v.co[i] * (hi[i] - lo[i]) for i in range(3)])
+        lay = bm.loops.layers.uv.new(ob.data.uv_layers.active.name)
+        for f in bm.faces:
+            k = max(range(3), key=lambda i: abs(f.normal[i]))
+            i, j = [q for q in range(3) if q != k]
+            for l in f.loops:
+                p = np.array([l.vert.co[i], l.vert.co[j]]) - np.array([(30.0, 0.0, -100.0)[i], (30.0, 0.0, -100.0)[j]])
+                l[lay].uv = c + (p * grain) @ m
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(ob.data.materials[0])
+        cut = bpy.data.objects.new("cut", me)
+        bpy.context.scene.collection.objects.link(cut)
+        mod = ob.modifiers.new("cut", "BOOLEAN")
+        mod.operation, mod.solver, mod.object = "DIFFERENCE", "MANIFOLD", cut
+        n = len(ob.data.polygons)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier="cut")
+        if len(ob.data.polygons) == n:
+            raise SystemExit("carve: bryła %s niczego nie odjęła (siatka nie jest zamknięta?)" % (b,))
+        bpy.data.objects.remove(cut, do_unlink=True)
+
+
+def clamp_stock(high):
+    """Kolba P-83: w modelu Meshy stalowa płyta zawiasu wisi POD chwytem, na drodze magazynka. Zostają z niego korpus kolby, zawias, ramię i płyta,
+    a reszta pistoletu znika; płyta staje się obejmą dołu chwytu (x −2…43, nad stopką magazynka, przykrywa uszko smyczy), a zawias z korpusem
+    podchodzi tuż za nią. Dwie zamknięte bryły w jednym obiekcie: ramię wchodzi w tylną ścianę obejmy."""
+    bm = bmesh.new()
+    bm.from_mesh(high.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.005)          # import GLB rozdziela wierzchołki na szwach UV — boolean chce siatki zamkniętej
+    bm.to_mesh(high.data)
+    bm.free()
+    steel = flat_uv(high, (37.0, 0.0, -123.0), (0.0, 0.0, -1.0), 9.0)     # spód płyty
+    black = flat_uv(high, (-12.0, 0.0, -97.9), (-0.17, 0.0, 0.98), 5.0)   # wierzch korpusu
+    plate = high.copy()
+    plate.data = high.data.copy()
+    bpy.context.scene.collection.objects.link(plate)
+
+    carve(high, [(-INF, INF, -INF, INF, -93.45, INF), (12.9, INF, -INF, INF, -102.0, INF)], black, 0.1)  # pistolet, uszko i stopka magazynka
+    carve(high, [(12.9, INF, -INF, INF, -102.8, INF), (22.7, INF, -INF, INF, -INF, INF)], steel, 0.35)   # reszta stopki na ramieniu, płyta
+    x, y, z = verts(high).T
+    # resztka uszka przed korpusem dosunięta do jego czoła (obrys z miejsca obok, y = 9 mm)
+    x = np.where((np.abs(y) < 6.5) & (x > 7.0) & (x < 13.0) & (z > -102.9), np.minimum(x, np.interp(z, [-102.8, -100.0, -97.0, -95.2, -94.2], [12.0, 11.7, 11.0, 9.9, 7.5])), x)
+    # ramię zwęża się ku obejmie, żeby nie wystawało pod nią
+    s = 0.87 - 0.11 * np.clip((x - 16.0) / 6.7, 0.0, 1.0)
+    low = np.where(z < -102.8, -100.5 + 0.87 * (-102.8 + 112.0) + s * (z + 102.8), -100.5 + 0.87 * (z + 112.0))
+    high.data.vertices.foreach_set("co", np.stack([0.5 + 0.87 * (x - 22.7), y, low], 1).ravel())
+
+    carve(plate, [(-INF, INF, -INF, INF, -106.3, INF), (-INF, 22.0, -INF, INF, -INF, INF), (-INF, 23.3, -7.75, 7.75, -INF, INF)], steel, 0.35)
+    cut_planes(plate, [("z", -106.9)])
+    x, y, z = verts(plate).T
+    # fazka górnej krawędzi (cięcie jest ostre), potem płyta na wymiar obejmy: nity zostają okrągłe, rozciąga się tylko stal między nimi
+    inset = np.clip(z + 106.9, 0.0, 0.6)
+    y = np.where(np.abs(y) > 9.0, y - np.sign(y) * inset, y)
+    x = np.where(x > 50.0, x - inset, np.where(x < 24.0, x + inset, x))
+    nx = np.interp(x, [22.9, 26.2, 31.8, 43.6, 49.3, 53.9], [-2.0, 3.0, 8.8, 31.6, 37.6, 43.0])
+    wide = np.interp(nx, [-2.0, 4.0, 12.0, 20.0, 43.0], [13.2, 14.8, 16.0, 16.3, 16.1])                # z tyłu węższa, jak chwyt
+    ny = np.sign(y) * (np.minimum(np.abs(y), 12.5) * wide / 12.5 + np.maximum(np.abs(y) - 12.5, 0.0))
+    plate.data.vertices.foreach_set("co", np.stack([nx, ny, -91.5 + (z + 106.3) * 17.8 / 16.7], 1).ravel())
+
+    for o in bpy.context.scene.objects:
+        o.select_set(o in (high, plate))
+    bpy.context.view_layer.objects.active = high
+    bpy.ops.object.join()
+    bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40.0))
+    print("CLAMP", len(high.data.polygons), "bbox", verts(high).min(0).round(1).tolist(), verts(high).max(0).round(1).tolist())
+
+
 def build_part():
     p = PARTS[PART]
     g = GUNS[p["base"]]
@@ -1039,10 +1138,12 @@ def build_part():
             vv[:, 0] = np.where(x < a0, x - (n - (a1 - a0)), np.where(x < a1, a1 - (a1 - x) * k, x))
             high.data.vertices.foreach_set("co", vv.ravel())
             high.data.update()
+        if p.get("clamp"):
+            clamp_stock(high)
         vv = verts(high)
-        low = low_copy(high, int(g["tris"] * 1.15))
+        low = low_copy(high, p.get("tris") or int(g["tris"] * 1.15))
         cuts = list(g["cuts"]) + list(p.get("cut", []))
-        boxes = p.get("boxes") or comps[p["comp"]]
+        boxes = p.get("boxes") or comps.get(p["comp"])
         if p["comp"] == "front":
             # przód wariantu kończy się przed jego własnym kompensatorem; fabryczny „muzzle” bazy gra przesuwa na nowy wylot
             nose = vv[(np.abs(vv[:, 1]) < 15.0) & (np.abs(vv[:, 2]) < 15.0)][:, 0].max()
@@ -1061,11 +1162,12 @@ def build_part():
             nose = near[:, 0].max()
             info["muzzle"] = rel((nose, 0.0, 0.0), rear)
             print("NOSE", round(float(nose), 1), "muzzle", info["muzzle"])
-        cut_planes(low, cuts)
-        names, lab = classify(low, [(p["comp"], boxes)])
-        keep_only(low, lab, {1})
+        if not p.get("clamp"):                                          # obejma jest już osobną, zamkniętą bryłą
+            cut_planes(low, cuts)
+            names, lab = classify(low, [(p["comp"], boxes)])
+            keep_only(low, lab, {1})
+            low.data.attributes.remove(low.data.attributes["comp"])
         names = ["body"]
-        low.data.attributes.remove(low.data.attributes["comp"])
     low.data.attributes.new("comp", "INT", "FACE")
     caps = seal(low)
     print("CAPS", caps, "TRIS", len(low.data.polygons))

@@ -132,7 +132,8 @@ func _backward() -> void:
 							turn = maxf(turn, rad_to_deg(q.angle_to(was[s])))
 						was[s] = q
 		_c.back_run = false
-		check("%s tyłem: stopa uznana za stojącą wisi w %.0f%% klatek" % [anim, 100.0 * wrong / maxi(stands, 1)], stands > 200 and wrong < 0.2 * stands)
+		# bieg tyłem ma krótką podporę (17% kroku): z 960 próbek stopa stoi w ok. 160
+		check("%s tyłem: stopa uznana za stojącą wisi w %.0f%% klatek" % [anim, 100.0 * wrong / maxi(stands, 1)], stands > 120 and wrong < 0.2 * stands)
 		check("%s tyłem: stopa obraca się najwyżej o %.0f° na klatkę" % [anim, turn], turn < 15.0)
 		for way: String in deep:
 			var part: float = 100.0 * deep[way] / (8.0 * 60.0 * 2.0)

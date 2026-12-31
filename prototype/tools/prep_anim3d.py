@@ -20,6 +20,10 @@ Uruchomienie (z korzenia repo, Blender w PATH):
         biodra tylko w pionie. --no-hips-yaw zdejmuje obrót miednicy wokół pionu (zwrot obraca w grze `model_yaw`). Kandydatów podaje
         `tools/mocap_events.py`
 
+    … --range=… --loop=… --step-sync --gait=run_back --name=run_back
+        krok przeliczony na prędkość gry (`GAITS`, `regait`): z nagrania zostają miednica, tułów, głowa i ręce, a nogi i pion bioder
+        dostają podporę, lot i wymach biegu z zadaną długością kroku
+
 Źródło klipów gry: `art_src/animations/ual1/` (Quaternius, Universal Animation Library, CC0 — patrz SOURCE.md w tym katalogu), np.
     blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=art_src/animations/ual1/AnimationLibrary_Godot_Standard.glb --map=Sprint_Loop:run --step-sync
 
@@ -35,12 +39,13 @@ import os
 import sys
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(ROOT, "prototype", "art", "char3d", "anim")
 RIG = os.path.join(ROOT, "prototype", "art", "char3d", "male_scav.glb")
+GAME_RIG = os.path.join(ROOT, "prototype", "art", "char3d", "mpfb", "male_scav.glb")      # postać z gry: `regait` liczy tor stóp dla jej nóg
 PRE = "mixamorig:"
 FPS = 30
 
@@ -116,9 +121,9 @@ def export(arm, action, name):
     print("OK %s  %.2f s  %d kB" % (dst, (action.frame_range[1] - action.frame_range[0]) / FPS, os.path.getsize(dst) // 1024))
 
 
-def load_rig():
+def load_rig(path=RIG):
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=RIG)
+    bpy.ops.import_scene.gltf(filepath=path)
     return next(o for o in bpy.data.objects if o not in before and o.type == "ARMATURE")
 
 
@@ -359,6 +364,182 @@ def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=Fa
     return tgt_arm.animation_data.action
 
 
+# ---------------------------------------------------------------- krok w prędkości gry (--gait)
+
+# Nagrany bieg tyłem to drobny krok po ok. 0,7 m na cykl, a gra cofa postać z prędkością biegu (95 px/s = 7,8 m/s). Rozsunięcie takiego kroku
+# w `char3d.gd` nie wystarczało i brakującą drogę nadrabiało tempo: 6,9 kroku na sekundę, stopa w wymachu 14 m/s, noga wyprostowana na sztywno.
+# Tu krok ma od razu długość biegu: krótka podpora z prędkością ziemi, lot, a wymach przez resztę cyklu. Długości w długościach nogi
+# (staw biodrowy → kostka w spoczynku), x od stawu biodrowego (+ przód), z od kostki na ziemi. Klip gra naprzód: ciało jedzie w tył (−x),
+# więc stopa ląduje za biodrem i odrywa się przed nim.
+GAITS = {
+    "run_back": {
+        "keys": 48,                                              # kluczy na cykl (podpora to ok. 1/6 cyklu)
+        "stance": 0.17,                                          # udział podpory jednej stopy
+        "mid": {"Left": 0.25, "Right": 0.75},                    # środek podpory w klipie: najniższy punkt bioder (nakładki w char3d.gd idą tą samą fazą)
+        # tor stopy: [faza od lądowania, x, nachylenie dx/dfaza albo None = prędkość ziemi]
+        "x": [[0.0, -0.365, None], [0.17, 0.344, None], [0.245, 0.450, 0.0], [0.880, -0.535, 0.0], [1.0, -0.365, None]],
+        # uniesienie kostki: [faza, z]; w podporze tuż pod ziemią, bo gra przycina stopę do gruntu (u każdej postaci but stoi wtedy płasko);
+        # but ląduje przodem i dopiero potem opuszcza piętę
+        "z": [[0.0, 0.050], [0.07, -0.015], [0.17, -0.015], [0.245, 0.140], [0.43, 0.205], [0.62, 0.285], [0.76, 0.270], [0.88, 0.180], [1.0, 0.050]],
+        # pochylenie stopy (°, + czubek w górę)
+        "pitch": [[0.0, -18.0], [0.07, -5.0], [0.17, -3.0], [0.245, 7.0], [0.43, -5.0], [0.62, -40.0], [0.76, -54.0], [0.88, -44.0], [1.0, -18.0]],
+        "yaw": 6.0,                                              # stopy na zewnątrz (°), jak w postawie (`_stand_foot` w char3d.gd)
+        "hips": (-0.125, -0.108, -0.065),                        # pion bioder względem spoczynku: środek podpory, lądowanie i oderwanie, szczyt lotu
+        "harmonics": 2,                                          # ile harmonicznych ruchu miednicy i tułowia zostaje z nagrania (szew pętli znika)
+    },
+}
+
+
+def _hermite(knots, p):
+    """Krzywa przez węzły [faza, wartość, nachylenie] (sześcienna w każdym odcinku)."""
+    for a, b in zip(knots, knots[1:]):
+        if p <= b[0] or b is knots[-1]:
+            h = b[0] - a[0]
+            t = min(max((p - a[0]) / h, 0.0), 1.0)
+            return ((2 * t ** 3 - 3 * t ** 2 + 1) * a[1] + (t ** 3 - 2 * t ** 2 + t) * h * a[2]
+                    + (3 * t ** 2 - 2 * t ** 3) * b[1] + (t ** 3 - t ** 2) * h * b[2])
+    return knots[-1][1]
+
+
+def _pchip(pts):
+    """Nachylenia bez przestrzeleń (Fritsch–Carlson) dla węzłów [faza, wartość] krzywej okresowej (pierwszy i ostatni węzeł to ta sama chwila)."""
+    d = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(pts, pts[1:])]
+    mean = lambda u, v: 0.0 if u * v <= 0.0 else 2.0 * u * v / (u + v)
+    m = [mean(d[-1], d[0])] + [mean(u, v) for u, v in zip(d, d[1:])] + [mean(d[-1], d[0])]
+    return [[p[0], p[1], k] for p, k in zip(pts, m)]
+
+
+def regait(arm, action, spec):
+    """Nowa akcja z krokiem `spec` (GAITS): miednica, tułów i ręce z `action`, wygładzone do kilku harmonicznych cyklu; pion bioder z podpory
+    i lotu, nogi z toru stóp (kolano z długości uda i goleni, w płaszczyźnie z nagrania). Tor liczy się dla szkieletu postaci z gry: gra
+    przenosi obroty względem spoczynku, a nogi obu szkieletów stoją w spoczynku pod innym kątem (udo o 8°, goleń o 17°)."""
+    import numpy as np
+    sc = bpy.context.scene
+    tp = {b.name[len(PRE):]: b for b in arm.pose.bones if b.name.startswith(PRE)}
+    n0 = int(round(action.frame_range[1] - action.frame_range[0]))
+    f0 = int(action.frame_range[0])
+    use_action(arm, action)
+    rot = {n: [] for n in tp}
+    loc, knees, wide = [], {"Left": [], "Right": []}, {"Left": [], "Right": []}
+    for f in range(n0):
+        sc.frame_set(f0 + f)
+        update()
+        for n, b in tp.items():
+            q = b.rotation_quaternion.copy()
+            rot[n].append(q if not rot[n] or rot[n][-1].dot(q) >= 0.0 else -q)
+        loc.append(tp["Hips"].location.copy())
+        for side in knees:
+            h, k, a = (head(tp[side + x]) for x in ("UpLeg", "Leg", "Foot"))
+            v, d = k - (h + a) * 0.5, (a - h).normalized()
+            knees[side].append((v - d * v.dot(d)).normalized())
+            wide[side].append([a.y - head(tp["Hips"]).y])
+
+    def smooth(vals):
+        """Próbki cyklu → funkcja fazy z kilkoma pierwszymi harmonicznymi (szew pętli i szum znikają)."""
+        v = np.array(vals, dtype=float)
+        c = np.fft.rfft(v, axis=0) / len(v)
+        return lambda ph: c[0].real + sum(2.0 * (c[k] * np.exp(2j * np.pi * k * ph)).real for k in range(1, spec["harmonics"] + 1))
+
+    turn, mean = {}, {}
+    for n, qs in rot.items():
+        m = sum((np.array(q) for q in qs), np.zeros(4))
+        mean[n] = Quaternion(m / np.linalg.norm(m))
+        turn[n] = smooth([(mean[n].inverted() @ q).to_exponential_map() for q in qs])
+    way = smooth(loc)
+    wide = {side: smooth(v) for side, v in wide.items()}
+    pole = {side: sum(v, Vector((0.0, 0.0, 0.0))).normalized() for side, v in knees.items()}
+    flat = {}                                                    # stopa i palce płasko na ziemi: nagranie w środku podpory
+    for side in knees:
+        sc.frame_set(f0 + int(round(spec["mid"][side] * n0)) % n0)
+        update()
+        for x in ("Foot", "ToeBase"):
+            flat[side + x] = tp[side + x].matrix.to_3x3()
+
+    use_action(arm, None)
+    for b in arm.pose.bones:
+        b.matrix_basis = Matrix.Identity(4)
+    update()
+    rest = {n: b.matrix.copy() for n, b in tp.items()}
+    for n, m in flat.items():                                     # skręt stopy z nagrania (15° do środka) zastąpiony postawą: obrót = skręt wokół pionu · reszta
+        q = (m @ rest[n].to_3x3().inverted()).to_quaternion()
+        yaw = Quaternion((q.w, 0.0, 0.0, q.z)).normalized()
+        out = Quaternion((0.0, 0.0, 1.0), math.radians(spec["yaw"] * (1.0 if n.startswith("Left") else -1.0)))
+        flat[n] = (out @ yaw.inverted() @ q).to_matrix() @ rest[n].to_3x3()
+    game_arm = load_rig(GAME_RIG)
+    game = {n: (game_arm.matrix_world @ game_arm.data.bones[PRE + n].matrix_local).translation
+            for n in ("Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot")}
+    k_h = game["Hips"].z / rest["Hips"].translation.z             # jak w char_clips.gd: przesunięcie bioder rośnie z ich wysokością
+    leg = {side: ((game[side + "Leg"] - game[side + "UpLeg"]).length, (game[side + "Foot"] - game[side + "Leg"]).length) for side in knees}
+    size = 0.5 * sum(sum(v) for v in leg.values())
+    ground = 0.5 * (game["LeftFoot"].z + game["RightFoot"].z)
+
+    st = spec["stance"]
+    v_ground = (spec["x"][1][1] - spec["x"][0][1]) / st            # prędkość ziemi: długości nogi na cykl
+    fx = [[k[0], k[1], v_ground if k[2] is None else k[2]] for k in spec["x"]]
+    fz, fp = _pchip(spec["z"]), _pchip(spec["pitch"])
+    low, edge, top = spec["hips"]
+
+    def hips_z(ph):
+        """Dwa kroki na cykl: w podporze biodra uginają się i wracają, w locie idą po paraboli."""
+        d = ((ph - spec["mid"]["Left"] + 0.25) % 0.5) - 0.25       # od środka podpory, w cyklach
+        if abs(d) <= st / 2:
+            return low + (edge - low) * (1.0 - math.cos(math.pi * d / st))
+        u = (abs(d) - st / 2) / (0.25 - st / 2)                    # 0 = oderwanie albo lądowanie, 1 = szczyt
+        return edge + (top - edge) * (1.0 - (1.0 - u) ** 2)
+
+    def frame_of(d, side_axis):
+        """Układ kości: wzdłuż niej i w osi kolana."""
+        y = d.normalized()
+        x = (side_axis - y * side_axis.dot(y)).normalized()
+        return Matrix((x, y, x.cross(y))).transposed()
+
+    aside = Vector((0.0, -1.0, 0.0))                             # oś kolana w spoczynku: w prawą stronę postaci
+    use_action(arm, bpy.data.actions.new(action.name + "_gait"))
+    keys, prev, stretch = spec["keys"], {}, 0.0
+    for j in range(keys + 1):
+        ph = (j % keys) / keys
+        for n, b in tp.items():
+            v = Vector(turn[n](ph))
+            b.matrix_basis = Matrix.Identity(4)
+            b.rotation_quaternion = mean[n] @ (Quaternion(v.normalized(), v.length) if v.length > 1e-9 else Quaternion())
+        hips = tp["Hips"]
+        hips.location = Vector(way(ph))
+        update()
+        move(hips, Vector((0.0, 0.0, rest["Hips"].translation.z + hips_z(ph) * size / k_h - head(hips).z)))
+        moved = (head(hips) - rest["Hips"].translation) * k_h      # biodra i staw biodrowy tej samej klatki na postaci z gry
+        spun = hips.matrix.to_3x3() @ rest["Hips"].to_3x3().inverted()
+        for side in ("Left", "Right"):
+            p = (ph - spec["mid"][side] + st / 2) % 1.0
+            a0, b0 = leg[side]
+            h = game["Hips"] + moved + spun @ (game[side + "UpLeg"] - game["Hips"])
+            at = Vector((game[side + "UpLeg"].x + _hermite(fx, p) * size, game["Hips"].y + moved.y + wide[side](ph)[0] * k_h,
+                         ground + _hermite(fz, p) * size))
+            d = at - h
+            r = min(d.length, 0.995 * (a0 + b0))
+            stretch = max(stretch, d.length / (a0 + b0))
+            d.normalize()
+            at = h + d * r
+            c = (a0 * a0 + r * r - b0 * b0) / (2.0 * r)            # rzut kolana na linię biodro–kostka
+            kn = (pole[side] - d * pole[side].dot(d)).normalized()
+            k = h + d * c + kn * math.sqrt(max(a0 * a0 - c * c, 0.0))
+            hinge = d.cross(kn).normalized()
+            hinge = hinge if hinge.dot(aside) > 0.0 else -hinge
+            for a, b, v in ((side + "UpLeg", side + "Leg", k - h), (side + "Leg", side + "Foot", at - k)):
+                set_basis(tp[a], frame_of(v, hinge) @ frame_of(game[b] - game[a], aside).transposed() @ rest[a].to_3x3())
+            for x in ("Foot", "ToeBase"):
+                set_basis(tp[side + x], Matrix.Rotation(math.radians(-_hermite(fp, p)), 3, "Y") @ flat[side + x])
+        for n, b in tp.items():
+            q = b.rotation_quaternion.copy()
+            if n in prev and prev[n].dot(q) < 0.0:
+                q.negate()
+                b.rotation_quaternion = q
+            prev[n] = q
+            b.keyframe_insert("rotation_quaternion", frame=j)
+        hips.keyframe_insert("location", frame=j)
+    print("GAIT %.2f m na cykl (noga %.3f m), noga wyciągnięta najwyżej w %.0f%%" % (v_ground * size, size, 100.0 * stretch))
+    return arm.animation_data.action
+
+
 def find_cycle(src_arm, action, a, b, pmin, pmax, gait):
     """Najlepsza pętla w klatkach [a, b] sceny: (start, długość). Liczy cechy pozy w układzie miednicy (stawy względem bioder, wysokość
     i prędkość bioder) i szuka szwu o najmniejszej różnicy cech przy prostym kierunku i tempie bliskim mediany odcinka."""
@@ -448,8 +629,11 @@ if src and src.lower().endswith(".bvh"):
         off = int(float(arg("skip", "0.15")) * (b - a))          # początek i koniec odcinka to rozpędzanie i zwroty
         f0, p = find_cycle(src_arm, action, a + off, b - off, int(round(cyc[0] * FPS)), int(round(cyc[1] * FPS)), "--step-sync" in argv)
     tgt = load_rig()
-    export(tgt, retarget(src_arm, tgt, action, False, "--step-sync" in argv and not ex, (f0, f0 + p), True, float(arg("yaw", "0")),
-                         bool(ex), "--no-hips-yaw" in argv), arg("name", "mocap"))
+    act = retarget(src_arm, tgt, action, False, "--step-sync" in argv and not ex, (f0, f0 + p), True, float(arg("yaw", "0")),
+                   bool(ex), "--no-hips-yaw" in argv)
+    if arg("gait"):
+        act = regait(tgt, act, GAITS[arg("gait")])
+    export(tgt, act, arg("name", "mocap"))
 elif src:
     bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, src) if not os.path.isabs(src) else src)
     src_arm = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda o: len(o.data.bones))

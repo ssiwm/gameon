@@ -7939,7 +7939,8 @@ static func put_glint(g: Node3D, to: Transform3D, at: Vector3, size := 1.0) -> v
 
 ## Ile połysku widać z kierunku `to_cam` (od oka do kamery): 0 — oko odwrócone, 1 — pełny. Ta sama reguła co w GLINT_SHADER, dla testów.
 static func glint_face(g: Node3D, to_cam: Vector3) -> float:
-	return smoothstep(GLINT_FACE.x, GLINT_FACE.y, g.global_basis.z.normalized().dot(to_cam.normalized()))
+	var at: Vector2 = ((g as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("facing")
+	return smoothstep(at.x, at.y, g.global_basis.z.normalized().dot(to_cam.normalized()))
 
 ## Oczy, które widać na modelu postaci gracza: [strona −1, strona +1] względem kości głowy w spoczynku (`origin`). Twarz Meshy (od 1.7.939) ma oczy
 ## na skórze (`body`), 2 cm przed schowanymi w głowie gałkami `low-poly` (`eyes`), a maska hazmatu — szkła (`visor_glass`). Bez nich: `eyes`.

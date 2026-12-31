@@ -309,7 +309,8 @@ LAYOUT = {
                   "tags": {"stock": [-30, 86], "stock_akms": [30, -30]}},
     },
     "extra": {
-        "m83_rpk40": P((880.0, -196.0), "MAGAZINE", (104, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
+        "m83_rpk40": P((930.0, -172.0), "MAGAZINE", (80, 16), 1, soot=0.6, replaces=MAGS, field=[870.0, -153.0], ftag=[84, 16],
+                       move={"cartridge": [1000.0, -76.0], "hg_ring": [812.0, -44.0], "hg_ring_short": [812.0, -44.0]}),
         "m83_drum75": P((880.0, -190.0), "DRUM MAGAZINE", (108, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
         "m83_pbs1": P((950.0, -24.0), "SUPPRESSOR", (0, -28), 10, soot=1.0, replaces=["brake"],
                       move={"hg_ring": [812.0, -44.0], "sight_front": [1018.0, 90.0], "detent": [1018.0, 40.0]}, **W),

@@ -234,7 +234,7 @@ godot --path prototype --script tools/shot_char_review.gd -- --out=C:/tmp/review
   opór 0,35, grawitacja w dół; wyłączone w niskiej jakości). Fenotyp: mężczyzna mięśnie 0,72 / waga 0,58, kobieta 0,45 / 0,46 — barki kobiety
   węższe w każdym stroju (`test_proportions.gd`). `hair_under_hat` dalej wycina włosy spod hełmu — warkocz jest osobną bryłą.
 - **Ruch** (Q2): stan „run” dzieli się na sprint (`run`), trucht (`run_jog`, `Jog_Fwd_Loop` z UAL1, poniżej 62–86 px/s) i bieg tyłem
-  (`run_back`: trucht wstecz fazą kroku, tułów prawie pionowo) — przejścia 0,15 s (`_split_run`). Postój i kucanie oddychają warstwą
+  (`run_back`: grany wstecz fazą kroku, tułów prawie pionowo; od 1.7.1144 miednica i ręce z mocapu, krok długości biegu) — przejścia 0,15 s (`_split_run`). Postój i kucanie oddychają warstwą
   `idle_life.gd` (klatka, co kilka sekund rozejrzenie się; ziarno z `display_id` gracza), lewa stopa nieco dalej z przodu. Upadek: nogi
   w oknie 0,85–1,6 s klipu `down` przechodzą gładko do pozy końcowej (`calm_legs`) — bez wyrzutu w górę.
 - **Stroje** (Q3–Q4): chusta zwinięta z węzłem z boku, śpiwór pod plecakiem, maska scava oliwkowa i okularami do biodra, kamuflaż
@@ -249,7 +249,10 @@ godot --path prototype --script tools/shot_char_review.gd -- --out=C:/tmp/review
   na głowie. Rzęsy z paczki MPFB, brwi `eyebrow006` (kobiety) / `001` / `009` w kolorze `face.brow`. Skóra ma w grze
   ten sam shader co strój; `SSS_STRENGTH` z Q5 usunięty w 1.7.845 (niewidoczny, a podwajał wczytywanie map — FIRST_LAUNCH_PLAN.md E1).
 - **Kolba w barku** (Q6): `WEAPON_POSE` `shoulder` — `_gun_origin` ustawia początek broni tak, żeby tył broni (wylot − długość) wypadł
-  `SHOULDER_POCKET` przed barkiem, a chwyt `SHOULDER_PERP` pod linią barku; `_weld_w` pochyla szyję i głowę do kolby (`CHEEK_*`).
+  `SHOULDER_POCKET` przed barkiem, a chwyt `SHOULDER_PERP` pod linią barku; `_weld_w` pochyla tułów do broni. Policzek schodzi do kolby
+  (`_cheek_w`, `CHEEK_*`) dopiero w serii i zostaje przy niej 0,9 s po ostatnim strzale; kto tylko trzyma karabin, ma głowę prosto (od 1.7.1144).
+- **Barki** (od 1.7.1144, `_grip_shoulder`): obojczyk idzie za dłonią najwyżej o 16° (pistolet oburącz 22°, cios bronią białą 36°), a dalej tylko
+  o tyle, ile ręce brakuje do chwytu. Wcześniej patrzył w dłoń i przy P-83 wychodził przed klatkę piersiową o 45–75°.
   Wylot rozgrywki liczy ta sama funkcja, więc `test_aim_points.gd` dalej pilnuje zgodności.
 - **Atlas** (Q7, `atlas_outfit`): ubrania łączone w siatkę „outfit” (wyspy UV upakowane w atlas `--atlas-tex` 2048², wypiek koloru,
   normalnych i szorstkości; materiał bez tekstury szorstkości dostaje 0,85, jak w shaderze gry). Osobno zostaje `ATLAS_KEEP` i karty włosów.

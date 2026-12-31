@@ -34,10 +34,11 @@ const CLIPS := {
 	# Postój wyprostowany z biblioteki UAL (`idle`: naturalna, atletyczna postawa zamiast zgarbionego `idle_swat` z pochyleniem +42° kręgosłupa i +28° szyi).
 	"idle": {"file": "idle", "upper": 0.35},
 	"run": {"file": "run", "step": true, "phase0": 0.0, "upper": 0.55, "bounce": 0.8},
-	# Podział stanu „run” (char3d.gd `_split_run`, CHARACTER_QUALITY_PLAN.md Q2): trucht przy niższej prędkości, prawdziwy mocap biegu
-	# tyłem (`run_back`, 100STYLE `Swat_BR` z `rev = true` — bez „moonwalka”) oraz kulejący bieg przy ciężkich ranach (`run_limp`, `LimpLeft_FR`).
+	# Podział stanu „run” (char3d.gd `_split_run`, CHARACTER_QUALITY_PLAN.md Q2): trucht przy niższej prędkości, bieg tyłem (`run_back`,
+	# `rev = true`: miednica, tułów i ręce z mocapu 100STYLE `Swat_BR`, krok długości biegu z `prep_anim3d.py --gait`, bo nagrany był 5× za krótki
+	# i nogi nadrabiały tempem) oraz kulejący bieg przy ciężkich ranach (`run_limp`, `LimpLeft_FR`).
 	"run_jog": {"file": "jog", "step": true, "phase0": 0.0, "upper": 0.45, "bounce": 0.8},
-	"run_back": {"file": "run_back", "step": true, "phase0": 0.0, "rev": true, "upper": 0.35, "bounce": 0.7},
+	"run_back": {"file": "run_back", "step": true, "phase0": 0.0, "rev": true, "upper": 0.35},
 	"run_limp": {"file": "run_limp", "step": true, "phase0": 0.0, "upper": 0.48, "bounce": 0.85},
 	"crouch": {"file": "crouch", "upper": 0.35, "drop": 0.05},
 	"crouch_walk": {"file": "crouch_run_toes", "step": true, "phase0": 0.0, "upper": 0.5, "drop": 0.52},   # nagranie biegnie wyżej niż hitbox kucania
