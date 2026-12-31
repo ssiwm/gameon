@@ -28,6 +28,7 @@ const Look := preload("res://scripts/look.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 var total := 0
 var failed := 0
 var main: Node
@@ -92,6 +93,7 @@ func run(m: Node) -> void:
 	await _upgrade_guide()
 	await _card_polish()
 	await _dev_board()
+	await _one_commit()
 	await _stage_words()
 	await _service_clarity()
 	await _supply_clarity()
@@ -509,6 +511,122 @@ func _dev_board() -> void:
 	Scrap.research = keep["research"]
 	Scrap.schematics = keep["schematics"]
 	Profile.fits = keep["fits"]
+
+## Wiersze teczki ROZWÓJ, które liczą swoje odświeżenia.
+class CountedRows extends RowPool:
+	var n := 0
+	func _init(host: Node) -> void:
+		super(host)
+	func begin() -> void:
+		n += 1
+		super()
+
+## Jeden zakup = jeden zapis kampanii, jedno rozesłanie (`Scrap._commit`) i jedno przeliczenie karty (workshop_ui.gd `_refresh_soon`). Kopia `.bak`
+## to wtedy plik sprzed zakupu; do 1.7.1146 leżała w niej zapłata bez towaru, a otwarta karta liczyła się od trzech do pięciu razy.
+func _one_commit() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples, "geodes": Scrap.geodes, "unlocked": Scrap.unlocked.duplicate(),
+		"orders": Scrap.orders.duplicate(), "fuses": Scrap.fuses.duplicate(), "research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate(),
+		"lathe": Scrap.lathe.duplicate(), "chain": Scrap.chain.duplicate(), "job_paid": Scrap.job_paid.duplicate()}
+	var kept_profile := [Profile.fits.duplicate(true), Profile.worn.duplicate(true), Profile.target, Arsenal.stock.duplicate()]
+	var home := [Characters.root, Characters.active_id]
+	Characters.root = "user://workshop_commit_test/"                # zapis próby, nie postaci
+	Characters.active_id = "c1"
+	var path := Characters.file(Scrap.SAVE_FILE)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	Scrap.persist = true
+	Scrap.bank = 9000
+	Scrap.samples = 9
+	Scrap.geodes = 1
+	for d: Dictionary in [Scrap.parts, Scrap.schematics, Scrap.chain, Scrap._serviced, Scrap._action_at]:
+		d.clear()
+	Scrap.unlocked.erase(Weapons.LR7)
+	Scrap.research.clear()
+	Scrap.lathe.clear()
+	Scrap.orders.clear()
+	Scrap.fuses.clear()
+	Scrap.schematics["lr7_coil"] = true
+	Arsenal.stock["mine"] = 0
+	Arsenal.stock["ammo_slug"] = 0
+	Profile.worn = {"m83": {"barrel": 80.0}}
+	var heard := [0]
+	var ear := func() -> void: heard[0] += 1
+	Scrap.changed.connect(ear)
+	var bad: Array[String] = []
+	var buys := [["broń", "workshop", Scrap.request_buy.bind(Weapons.LR7)], ["część", "workshop", Scrap.request_part.bind("m83_pbs1")],
+		["wymiana", "service_bench", Scrap.request_service.bind(Weapons.M83, "barrel")], ["partia", "press_bench", Scrap.request_order.bind("ammo_slug")],
+		["mina", "pyro_bench", Scrap.request_buy_supply.bind("mine")], ["zapalnik", "pyro_bench", Scrap.request_fuse.bind("frag", 0)],
+		["zlecenie", "lab_bench", Scrap.request_research.bind("lr7_lens")], ["geoda", "lab_bench", Scrap.request_open_geode],
+		["toczenie", "lathe_bench", Scrap.request_machining.bind("lr7_coil")]]
+	for buy: Array in buys:
+		station(String(buy[1]))
+		Scrap.save_progress()
+		var before := FileAccess.get_file_as_string(path)
+		heard[0] = 0
+		(buy[2] as Callable).call()
+		var after := FileAccess.get_file_as_string(path)
+		var copy := FileAccess.get_file_as_string(path + SaveFile.BAK)
+		Scrap.save_progress()                                        # wszystko, co się zmieniło, było już w pliku po zakupie
+		if after == before or copy != before or after != FileAccess.get_file_as_string(path) or heard[0] != 1:
+			bad.append("%s: plik zmieniony %s, kopia sprzed zakupu %s, plik pełny %s, rozesłań %d" % [buy[0], after != before, copy == before,
+				after == FileAccess.get_file_as_string(path), heard[0]])
+	Scrap.changed.disconnect(ear)
+	check("zakup: jeden zapis kampanii i jedno rozesłanie (%d rodzajów)%s" % [buys.size(), "" if bad.is_empty() else ": " + "; ".join(bad)], bad.is_empty())
+	Scrap.persist = false
+	Characters.root = home[0]
+	Characters.active_id = home[1]
+	SaveFile.erase(path)
+	DirAccess.remove_absolute(path.get_base_dir())
+	DirAccess.remove_absolute("user://workshop_commit_test")
+
+	# otwarta teczka: własny zakup, zakup kolegi, zestaw zalecany
+	var dev = ui._v_dev
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._set_page(4)
+	await frames()
+	var pool: RowPool = dev._row_pool
+	var rows := CountedRows.new(dev._rows_box)
+	dev._row_pool = rows
+	dev._pick(dev.keys().find("m83"), dev._ids("m83").find("m83_hider"))
+	await frames()
+	rows.n = 0
+	dev.act()
+	await frames()
+	check("zakup przy otwartej teczce przelicza ją raz (%d)" % rows.n, Scrap.has_part("m83_hider") and Profile.fitted("m83", "muzzle") == "m83_hider" and rows.n == 1)
+	rows.n = 0
+	Scrap.parts["p64_long"] = true
+	for i in 3:
+		Scrap.changed.emit()
+	Profile.changed.emit()
+	Arsenal.stock_changed.emit()
+	var at_once := rows.n
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("zakup kolegi przelicza teczkę raz, na końcu klatki (%d, potem %d)" % [at_once, rows.n], at_once == 0 and rows.n == 1
+		and dev._rows[dev.keys().find("p64")].nodes.any(func(n: Button) -> bool: return n.id == "p64_long" and n.stage == Upgrades.Stage.OWNED))
+	dev._row_pool = pool
+	for id in Parts.BUILDS["m83"][0]:
+		Scrap.parts[String(id)] = true
+	Profile.fits["m83"] = {}
+	Profile.changed.connect(ear)
+	heard[0] = 0
+	ui._set_page(0)
+	ui._v_bench._fit_build(Weapons.M83, "m83", 0)
+	Profile.changed.disconnect(ear)
+	check("zestaw zalecany (%d części): jeden zapis profilu (%d)" % [(Parts.BUILDS["m83"][0] as Array).size(), heard[0]], heard[0] == 1
+		and bool(Upgrades.build_info("m83", 0)["fitted"]))
+	ui.close()
+	for k: String in keep:
+		Scrap.set(k, keep[k])
+	Profile.fits = kept_profile[0]
+	Profile.worn = kept_profile[1]
+	Profile.target = kept_profile[2]
+	Arsenal.stock = kept_profile[3]
+	Scrap._serviced.clear()
+	Scrap._action_at.clear()
 
 ## Kamera na stół stanowiska (WORKSHOP_IMMERSION_PLAN.md R1): panel podaje stanowisko i wolny pas, karta stoi z prawej, winieta zamiast
 ## zasłony, HUD gaśnie zamiast ściemniać świat; ława ARMS na cały ekran zostaje przy zasłonie. Widok 3D (gdy jest): najazd w SP_TIME,
