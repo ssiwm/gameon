@@ -25,6 +25,9 @@ const DRESS_EVERY := 0.5        ## s między porównaniami stroju z kolegą
 const SOLID := Layers.WALL | Layers.OBJECT    ## warstwy, na których stoi gracz (scenes/player.tscn collision_mask) bez kładek
 const LONER := "male_scav"      ## wygląd, gdy nie ma kolegi do udawania (gra solo)
 const KEEP_PX := 300.0          ## px: bliżej lokalnego gracza strój się nie zmienia (jak enemy_mimic.gd DOWNED_CLEAR_PX)
+## Cosinus kąta oko–kamera u stojącego (u wroga enemy3d.gd GLINT_FACE): połysk zapala się, gdy oko zejdzie z brzegu głowy, i gaśnie, zanim na
+## niego wróci. Z niższym progiem w połowie obrotu wystawał za nos.
+const GLINT_FACE := Vector2(0.63, 0.78)
 
 var c3d: Node2D
 var velocity := Vector2.ZERO
@@ -138,6 +141,8 @@ func dress(mate: Node) -> void:
 		for sd in [-1.0, 1.0]:
 			var g := Enemy3D.make_glint(sd)
 			g.visible = false
+			if not dead:
+				(g.material_override as ShaderMaterial).set_shader_parameter("facing", GLINT_FACE)
 			c3d._sk.add_child(g)
 			glints.append(g)
 

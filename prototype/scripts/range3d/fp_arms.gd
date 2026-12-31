@@ -96,7 +96,7 @@ func pose(gun_xf: Transform3D, key: String, info: Dictionary, rear_x: float, rel
 	c3._rest_clavicles()
 	var rh: Transform3D = c3._hand_target("Right", gx, (info["grip"] as Vector3) + Vector3(0.0, float(wp.get("grip_dy", 0.0)), 0.0),
 		Char3D._wrist_dir(wp), Vector3.BACK, Char3D.GRIP_HALF)
-	c3._reach_clavicle("Right", rh.origin, 0.22)
+	c3._reach_clavicle("Right", rh.origin, c3._grip_shoulder("Right", rh.origin, 0.0)[1])
 	c3._arm_ik("Right", rh.origin, POLE_R)
 	c3._set_hand("Right", rh.basis)
 	c3._curl["Right"] = 1.0
@@ -110,7 +110,7 @@ func pose(gun_xf: Transform3D, key: String, info: Dictionary, rear_x: float, rel
 			if kind != "pistol":
 				var palm: Vector3 = c3._left_path(kind, u, info["hold"] as Vector3)
 				lh.origin += gx.basis * (palm - (info["hold"] as Vector3))
-		c3._reach_clavicle("Left", lh.origin, 0.22)
+		c3._reach_clavicle("Left", lh.origin, c3._grip_shoulder("Left", lh.origin, 0.0)[1])
 		c3._arm_ik("Left", lh.origin, POLE_L)
 		c3._set_hand("Left", lh.basis, keep)
 		c3._curl["Left"] = lerpf(0.45, Char3D.CURL_HOLD, keep)
