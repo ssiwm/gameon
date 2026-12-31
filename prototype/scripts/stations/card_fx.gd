@@ -49,6 +49,15 @@ func _stamp(text := "") -> void:
 			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
 			return
 
+## Stała pieczątka na kartce `paper` (SPRAWNA, PRZYJĘTO, ZBADANO, KOMPLET, ZAMÓWIONO); "" zdejmuje ją, a odbita na chwilę gaśnie sama.
+func _hold_stamp(paper: Control, word: String) -> void:
+	var st := paper.get_meta("stamp") as StationKit.Stamp
+	if word != "":
+		_place_stamp(st)
+		st.hold(word)
+	elif st.held:
+		st.hold("")
+
 ## Miejsce pieczątki: konserwacja — w linii zalecenia nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
 func _place_stamp(st: StationKit.Stamp) -> void:
 	st.place = Callable()
@@ -106,13 +115,10 @@ func _hub_events() -> void:
 	ui._knock_prev = k
 
 func _on_knock(d7: Node2D) -> void:
-	var me: Node2D = null
-	for p in ui.get_tree().get_nodes_in_group("players"):
-		if not p.is_bot and p.is_multiplayer_authority():
-			me = p
+	var me: Node2D = ui._local_player()
 	var left := me != null and d7.global_position.x < me.global_position.x
 	# D2a: preparaty w słojach na biurku pracowni zwracają się w stronę stukania (LAB_CLARITY_PLAN.md P3 — dawniej rysunek słojów w karcie)
-	var st = ui._bench_state() if ui._open and ui._mode == "lab" else null
+	var st = ui._station_state() if ui._open and ui._mode == "lab" else null
 	if st != null:
 		st.hear(-1.0 if left else 1.0)
 	# napis dźwięku po stronie drzwi, nad kartą — nie zmienia układu karty (wiersz komunikatów zostaje dla wyników operacji)

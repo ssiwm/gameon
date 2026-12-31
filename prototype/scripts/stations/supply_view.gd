@@ -245,13 +245,10 @@ func _set_fuse(k: String, ni: int) -> void:
 func _on_fuse_result(kind: String, _ok: bool, reason: String) -> void:
 	if not ui._open:
 		return
-	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"ok":
-			ui._say(tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS[kind]["name"])), Scrap.fuse_of(kind)], UiTheme.OK)
-		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+	if reason == "ok":
+		ui._say(tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS[kind]["name"])), Scrap.fuse_of(kind)], UiTheme.OK)
+	else:
+		ui._refuse(reason)
 	ui._refresh()
 
 ## PYRO_CLARITY_PLAN.md D4: zapalnik jednym wierszem formularza — „ZAPALNIK (DRUŻYNA)” i trzy czasy, wybrany obwiedziony; klawisze 1 / 2
@@ -331,7 +328,7 @@ func _fill_bench_form(k: String) -> void:
 
 ## Wpis formularza karty o kluczu `key` (testy szukają wiersza po nim).
 func _entry(key: String, label: String, text: String, col := UiTheme.INK) -> void:
-	var row: Widgets.FormRow = form_rows.take(&"entry", ui._v_bench._new_entry)
+	var row: Widgets.FormRow = form_rows.take(&"entry", Widgets.new_form_row)
 	row.put(label, text, col)
 	row.set_meta("key", key)
 
@@ -424,57 +421,38 @@ func _fill_tabs() -> void:
 	ui._sup_note.text = tr("Grenades, mines, 40 mm → pyrotechnics table") + "\n" + tr("Special ammo → reloading press")
 
 ## Z3: zakup z dolnego paska akcji jak w ARMS (to samo miejsce i ta sama wysokość) — cena w przycisku; brak złomu: ile brakuje i pasek postępu
-## złomu (C3); komplet: pasek ukryty (miejsce zostaje, karta nie skacze), na ławie pieczątka KOMPLET i „drużyna nie uniesie więcej” (D3),
-## przy prasie i stole pirotechnicznym zdanie na karcie (D4). Prasa pełna — przycisk mówi dlaczego.
+## (C3). Komplet i pełna prasa (P1) nie mają przycisku: mówi o nich wiersz przedmiotu i pieczątka KOMPLET albo ZAMÓWIONO.
 func _present_action(k: String) -> void:
-	var d: Dictionary = Throwables.KINDS[k]
-	var act: Button = ui._action
-	var have = Arsenal.get_throwable(k)
-	var maxn = int(d["max"])
-	var price = ui._sup_price(k)
-	var queued = Scrap.ordered(k) * Throwables.box_of(k) + int(Scrap.deliveries.get(k, 0))
-	var full = have + queued >= maxn and Scrap.enabled() and int(Scrap.deliveries.get(k, 0)) <= 0
-	act.disabled = false
-	act.modulate.a = 1.0
-	Widgets.scrap_progress(act, -1.0)
-	Widgets.act_state(act, "", 0)
-	var st: StationKit.Stamp = ui._sup_paper.get_meta("stamp")
+	var b := ui._action
+	var have: int = Arsenal.get_throwable(k)
+	var most := int(Throwables.KINDS[k]["max"])
+	var ready := int(Scrap.deliveries.get(k, 0))
+	var batches: int = Scrap.ordered(k)
+	var full: bool = Scrap.enabled() and ready <= 0 and have + batches * Throwables.box_of(k) >= most
+	var stamp := ""
 	if full and ui._mode in ["bench", "pyro"]:
-		ui._v_fx._place_stamp(st)
-		if not st.held or st.text != tr("FULL KIT"):
-			st.hold(tr("FULL KIT"))
-	elif ui._mode in ["press", "pyro"] and Scrap.ordered(k) > 0:   # P1: partia w prasie — pieczątka ZAMÓWIONO przy nazwie (pirotechnika: 40 mm)
-		ui._v_fx._place_stamp(st)
-		if not st.held or st.text != tr("ORDERED"):
-			st.hold(tr("ORDERED"))
-	elif st.held:
-		st.hold("")
+		stamp = tr("FULL KIT")
+	elif batches > 0 and ui._mode in ["press", "pyro"]:            # pirotechnika: 40 mm
+		stamp = tr("ORDERED")
+	ui._v_fx._hold_stamp(ui._sup_paper, stamp)
+	Widgets.clear_action(b)
 	if not Scrap.enabled():
-		act.text = "No scrap in this mode"
-		act.disabled = true
-	elif int(Scrap.deliveries.get(k, 0)) > 0:
-		act.disabled = have >= maxn
-		act.text = tr("Collect ready delivery · %d rounds") % int(Scrap.deliveries[k])
-		Widgets.act_state(act, "collect", 0)
-	elif full:
-		act.text = ""
-		act.disabled = true
-		act.modulate.a = 0.0                                   # prasa i pirotechnika: „komplet” mówi wiersz przedmiotu i pieczątka (P1)
-	elif Throwables.is_ammo(k) and Scrap.orders.size() >= Scrap.PRESS_SLOTS:
-		act.text = tr("The press is full — %d batches per mission") % Scrap.PRESS_SLOTS
-		act.disabled = true
-		Widgets.act_state(act, "busy", 0)
-		if ui._mode in ["press", "pyro"]:                      # P1: pełną prasę mówi wiersz naboju i nagłówek — bez martwego przycisku
-			act.modulate.a = 0.0
+		b.text = "No scrap in this mode"
+		b.disabled = true
+	elif ready > 0:
+		b.text = tr("Collect ready delivery · %d rounds") % ready
+		b.disabled = have >= most
+		Widgets.act_state(b, "collect", 0)
+	elif full or (Throwables.is_ammo(k) and Scrap.orders.size() >= Scrap.PRESS_SLOTS):
+		Widgets.no_action(b)
 	else:
-		var missing = price - Scrap.bank
+		var price: int = ui._sup_price(k)
+		var missing := price - Scrap.bank
 		if Throwables.is_ammo(k):
-			act.text = tr("Order a batch  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Order a batch  ·  %d scrap  ·  ready after the mission") % price
+			b.text = tr("Order a batch  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Order a batch  ·  %d scrap  ·  ready after the mission") % price
 		else:
-			act.text = tr("Buy +1  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Buy +1  ·  %d scrap") % price
-		if missing > 0:
-			Widgets.scrap_progress(act, float(Scrap.bank) / float(maxi(1, price)))
-		Widgets.act_state(act, "ready", price)
+			b.text = tr("Buy +1  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Buy +1  ·  %d scrap") % price
+		Widgets.act_ready(b, price)
 
 func _select_supply(i: int) -> void:
 	if i != ui._sup_sel:
@@ -517,56 +495,38 @@ func _sup_in_mode(k: String, tabs: Array) -> bool:
 		_:
 			return String(Throwables.KINDS[k]["mode"]) == "use"
 
-func _on_order_result(kind: String, ok: bool, reason: String) -> void:
+func _on_order_result(kind: String, _ok: bool, reason: String) -> void:
 	if not ui._open:
 		return
 	var nm := String(Throwables.KINDS[kind]["name"]) if Throwables.is_valid(kind) else kind
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s collected. Remaining delivery: %d rounds.") % [nm, int(Scrap.deliveries.get(kind, 0))] if ui._claiming else tr("%s ordered — ready after the next mission (%d / %d batches in the press).") % [nm, Scrap.orders.size(), Scrap.PRESS_SLOTS], UiTheme.OK)
 			ui._v_fx._success_fx()
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Scrap.press_price(kind), UiTheme.DANGER)
+			ui._refuse_poor(Scrap.press_price(kind))
 		"busy":
 			ui._say(tr("The press is full — %d batches per mission.") % Scrap.PRESS_SLOTS, UiTheme.MUTED)
 		"full":
 			ui._say(tr("The squad cannot carry more %s.") % nm, UiTheme.MUTED)
-		"off":
-			ui._say("No scrap in this mode.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	ui._refresh()
 
-func _on_supply_result(kind: String, ok: bool, reason: String) -> void:
+func _on_supply_result(kind: String, _ok: bool, reason: String) -> void:
 	if not ui._open:
 		return
 	var nm := String(Throwables.KINDS[kind]["name"]) if Throwables.is_valid(kind) else kind
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s bought — the squad now carries %d.") % [nm, Arsenal.get_throwable(kind)], UiTheme.OK)
 			ui._v_fx._success_fx()
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Throwables.price_of(kind), UiTheme.DANGER)
+			ui._refuse_poor(Throwables.price_of(kind))
 		"full":
 			ui._say(tr("The squad cannot carry more %s.") % nm, UiTheme.MUTED)
-		"off":
-			ui._say("No scrap in this mode.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	ui._refresh()
 
 # ---------------------------------------------------------------- Z5: przedmioty na blacie ławy
@@ -589,7 +549,7 @@ func build_item_labels() -> void:
 ## wiersz karty. Poza zakładką (ARMS, inne stanowisko, zamknięty panel) — blat pusty, etykiet nie ma; w czasie zjazdu karty też bez etykiet.
 ## PYRO_CLARITY_PLAN.md D6: stół pirotechniczny tak samo — przedmioty zakładki karty (grupy wybranego) na przednim pasie blatu.
 func sync_items() -> void:
-	var st = ui._bench_state() if ui._open and ui._mode in ["bench", "pyro"] else null
+	var st = ui._station_state() if ui._open and ui._mode in ["bench", "pyro"] else null
 	var on: bool = st != null and ui._page == 1 and not ui.work_mode()
 	var all_k = ui._supply_kinds()
 	var sel := String(all_k[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < all_k.size() else ""
@@ -656,13 +616,13 @@ func sync_items() -> void:
 func hide_items() -> void:
 	if item_labels != null:
 		item_labels.visible = false
-	var st = ui._bench_state()
+	var st = ui._station_state()
 	if st != null:
 		st.set_bench_items([], "")
 
 ## Punkt ekranu (układ panelu) na wierzchu przedmiotu `k` na blacie z rzutu kadru kamery świata; INF — brak przedmiotu albo poza kadrem.
 func item_anchor(k: String) -> Vector2:
-	var st = ui._bench_state()
+	var st = ui._station_state()
 	var n: Node3D = st.item_node(k) if st != null else null
 	if n == null or ui.size.y <= 0.0:
 		return Vector2(INF, INF)
@@ -854,10 +814,7 @@ func _press_bars(k: String) -> void:
 	var rows := press_cmp(k)
 	ui._s_cmp.visible = not rows.is_empty()
 	cmp_rows.begin()
-	if not rows.is_empty():
-		(cmp_rows.take(&"legend", ui._v_bench._new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [tr("standard round"), tr("this round"), tr("longer = better")]
-		for c: Dictionary in _press_pick_bars(rows):
-			ui._v_bench.put_change(cmp_rows, c, UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK))
+	Widgets.compare_rows(cmp_rows, tr("standard round"), tr("this round"), _press_pick_bars(rows))
 	cmp_rows.end()
 
 ## Wybór słupków: największy zysk i największy koszt zawsze (magnum: +15% obrażeń obok zużycia broni), reszta wg wielkości zmiany; kolejność

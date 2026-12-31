@@ -1,6 +1,6 @@
 extends "res://scripts/stations/station_view.gd"
-## Pracownia i tokarka (ST-05, ST-06): akta i droga części na korku, rysunek części na karcie tokarki, geody, etykiety w świecie.
-## Kartkę broni buduje i odświeża bench_view.gd, tu są jej części pracowni i tokarki.
+## Pracownia i tokarka (ST-05, ST-06): wiersze części, droga części, zlecenia i rysunek na karcie, geody, etykiety w świecie. Kartkę broni
+## buduje i odświeża bench_view.gd, treść dają `fill_card` i `dress`.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -15,7 +15,8 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
 
-const LATHE_STATS := 3                   ## tokarka i pracownia: tyle wierszy tabeli przy części bez podglądu (bench_view.gd `_refresh_detail`)
+const LATHE_STATS := 3                   ## tyle wierszy tabeli przy części, która już jest na broni
+const LATHE_BARS := 3                    ## tyle słupków „teraz → po”
 ## Dedykowane linijki akt Lab 3 (LORE.md §8.4): klucz broni → klucz tłumaczenia (font whisper_font — bez cyrylicy).
 const LAB_FILES := {
 	"lr7": "File LR-7 · recovered from █ — do not point beam at █.",
@@ -54,29 +55,6 @@ func build_geodes(v: VBoxContainer) -> void:
 	geode_btn.pressed.connect(crack_geode)
 	geode_row.add_child(geode_btn)
 
-## Pracownia i tokarka: rysunek części (tokarka); pracownia (LAB_CLARITY_PLAN.md P1) — karta jak tokarka: linijka akt pod nazwą broni (D8),
-## droga na korku i geody tylko, gdy są. Kolejność kartki: `_build_detail` w bench_view.gd. Wołane z `_refresh_detail` po wypełnieniu karty.
-func _dress_lab_lathe(w: int, o: Dictionary) -> void:
-	var lab: bool = ui._mode == "lab"
-	var lathe: bool = ui._mode == "lathe"
-	var base: RefCounted = Weapons.base_def(w)
-	var key := String(base.key)
-	var part: bool = not o.is_empty() and String(o.get("slot", "")) != "service" and String(o.get("id", "")) != ""
-	geode_row.visible = lab and Scrap.geodes > 0
-	if geode_row.visible:
-		geode_text.text = tr("GEODES  ·  %d") % Scrap.geodes
-		geode_btn.text = Actions.fmt(tr("[{menu_details}]  Crack one open"))
-	ui._cork.visible = lab and part
-	ui._redacted.visible = lab
-	# S3.3: rysunek tylko przy części ze schematem (gotowym, na tokarce albo już wykonanej); bez schematu był bladym zarysem na ok. 110 px,
-	# a co zrobić, mówią wiersz części i droga PRÓBKI › BADANIE › SCHEMAT pod nim — karta przy 720p nie musi się przewijać
-	ui._blueprint.visible = lathe and part and _schematic_ready(String(o["id"]))
-	if lab:
-		(ui._redacted as LabArt.Redacted).text = tr(String(LAB_FILES[key])) if LAB_FILES.has(key) else (tr("File %s · recovered from █ — do not point at █.") % String(base.name))
-		ui._redacted.queue_redraw()
-	elif lathe:
-		_dress_lathe(w, o, key, part)
-
 ## Otwarcie jednej geody (serwer losuje; wynik — `Scrap.geode_opened` → `_on_geode_opened`).
 func crack_geode() -> void:
 	if Scrap.geodes <= 0:
@@ -84,55 +62,195 @@ func crack_geode() -> void:
 		return
 	Scrap.request_open_geode()
 
-## Tokarka: rysunek części tuszem na karcie zlecenia (szablon wg gniazda, tabliczka rysunkowa; LATHE_CLARITY_PLAN.md D3). Pieczątkę PRZYJĘTO
-## stawia `service_view.gd` `_present_lathe` w wierszu nazwy broni.
-func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
-	var base: RefCounted = Weapons.base_def(w)
-	if not part:
+## Kartka pracowni (LAB_CLARITY_PLAN.md) i tokarki (LATHE_CLARITY_PLAN.md L2): nagłówek druku z zajętymi miejscami, wiersze części, droga części,
+## „teraz → po”, przycisk i stała pieczątka — „ZBADANO” przy części z rysunkiem, „PRZYJĘTO” przy części na tokarce.
+func fill_card(p: GunPick) -> void:
+	var stamp := ""
+	if ui._mode == "lab":                                    # D3: w rogu próbki (jedyne miejsce w karcie poza kosztem) i zajęte stanowiska badań
+		ui._svc_head.put(tr("LABORATORY LOG"), tr("Samples %d · lab %d / %d") % [Scrap.samples, Scrap.research.size(), Scrap.LAB_SLOTS])
+		if _schematic_ready(p.id):
+			stamp = tr("RESEARCHED")
+	else:
+		ui._svc_head.put(tr("WORK ORDER CARD"), tr("Lathe %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS])
+		if Scrap.lathe.has(p.id):
+			stamp = tr("ACCEPTED")
+	_fill_parts(p)
+	if p.is_part():
+		_fill_chain(p)
+	_fill_stats(p)
+	_fill_action(p)
+	ui._v_fx._hold_stamp(ui._arms_paper, stamp)
+
+## Wiersze części broni: gniazdo, nazwa i etap jednym wpisem ze słownika `Upgrades` (UPGRADES_CLARITY_PLAN.md E2) — tym samym co na ławie,
+## w teczce ROZWÓJ i w szafie strzelnicy. Pod nimi bronie bez zakładki (D2).
+func _fill_parts(p: GunPick) -> void:
+	var rows: RowPool = ui._v_bench.tier_rows
+	for i in p.ops.size():
+		var id := String(p.ops[i]["id"])
+		var sel: bool = i == ui._opt
+		var b: Button = rows.take(&"part_" + ui._mode, _new_part)
+		b.set_meta("opt", i)
+		b.text = "%s: %s   —   %s" % [ui._v_bench._slot_label(p.key, String(p.ops[i]["slot"])), Upgrades.part_name(id), Upgrades.tag(id)]
+		# STATION_UX_PLAN.md S0 (U3): ten sam kursor co szafka i gabloty — sama plama lampy miała z papierem 1,12 : 1
+		Widgets.Cursor.dress(b, Widgets.Cursor.row(sel), Widgets.row_ink(Upgrades.ink_of(Upgrades.stage(id)), sel))
+	var more := _lathe_more()
+	if more != "":
+		(rows.take(&"more_" + ui._mode, _new_more) as Label).text = more
+
+func _new_part() -> Button:
+	var b := Button.new()
+	b.flat = false                                           # S0 (U3): płaski przycisk nie rysuje stylu — kursor (i dawna plama) były niewidoczne
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 9)
+	b.add_theme_constant_override("outline_size", 0)
+	if ui._mode == "lab":                                    # spis części dziennika maszynopisem (E4)
+		b.add_theme_font_override("font", UiTheme.whisper_font())
+	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
+	b.pressed.connect(_pick_part.bind(b))
+	return b
+
+func _pick_part(b: Button) -> void:
+	ui._v_bench._pick_opt(int(b.get_meta("opt")))
+
+func _new_more() -> Label:
+	return Widgets.Pen.typed("", 7, UiTheme.INK_MUTED) if ui._mode == "lab" else UiTheme.ink("", 7, UiTheme.INK_MUTED)
+
+## D2: „+2 w późniejszej strefie · +1 do kupienia przy ławie” — bronie specjalne bez zakładki; "" — wszystkie mają zakładkę.
+func _lathe_more() -> String:
+	var later := 0
+	var buy := 0
+	for k in Scrap.LAB_WEAPONS:
+		var w := Weapons.index_of(String(k))
+		if w < 0 or Scrap.is_unlocked(w) or not ui.LIST.has(w):
+			continue
+		if Scrap.is_later(w):
+			later += 1
+		else:
+			buy += 1
+	var bits: Array = []
+	if later > 0:
+		bits.append(tr("+%d in a later zone") % later)
+	if buy > 0:
+		bits.append(tr("+%d to buy at the bench") % buy)
+	return "  ·  ".join(bits)
+
+## „Teraz → po” jako słupki — najwyżej LATHE_BARS największych zmian; przy części, która już jest na broni, trzy pierwsze parametry (karta
+## mieści się bez przewijania, pełne porównanie zostaje na ławie).
+func _fill_stats(p: GunPick) -> void:
+	ui._d_stats.columns = 2 if p.preview == null else 1
+	if p.preview != null:
+		Widgets.compare_rows(ui._v_bench.stat_rows, tr("now"), tr("after the swap"), Upgrades.changes(p.key, p.cur, p.preview).slice(0, LATHE_BARS))
 		return
-	var id = String(o["id"])
-	var pd = Parts.get_part(id)
+	for row: Array in ui._v_bench._comparison_rows(p.cur).slice(0, LATHE_STATS):
+		_stat(String(row[0]), UiTheme.INK_MUTED)
+		_stat(UiTheme.num_text(String(row[1])), UiTheme.INK)
+
+func _stat(text: String, col: Color) -> void:
+	var l: Label = ui._v_bench.stat_rows.take(&"stat", UiTheme.ink.bind("", 9))
+	l.text = text
+	Widgets.Pen.tint(l, col)
+
+## Przycisk zlecenia: pracownia — cała część (badanie i toczenie płacone raz, UPGRADES_CLARITY_PLAN.md E3), tokarka — toczenie ze schematu
+## z misji albo kolejka, gdy tokarka jest pełna. W każdym innym etapie nie ma go: co dalej, mówi wiersz części i zdanie pod drogą.
+func _fill_action(p: GunPick) -> void:
+	var b := ui._action
+	var st := Upgrades.stage(p.id)
+	if ui._mode == "lab" and st == Upgrades.Stage.ORDER:
+		if Scrap.research.size() >= Scrap.LAB_SLOTS:
+			b.text = tr_n("The lab is busy  ·  %d project per mission", "The lab is busy  ·  %d projects per mission", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS
+			Widgets.act_state(b, "busy", 0)
+		else:
+			var cost := Upgrades.total_cost(p.id)
+			b.text = tr("Order the part  ·  %s") % Upgrades.cost_text(cost)
+			Widgets.act_ready(b, int(cost["scrap"]))
+	elif ui._mode == "lathe" and st == Upgrades.Stage.SCHEMATIC:
+		var price := Scrap.machine_price(p.id)
+		var full := Scrap.lathe.size() >= Scrap.LATHE_SLOTS
+		b.text = (tr("Queue for the lathe  ·  %d scrap") if full else tr("Machine  ·  %d scrap  ·  ready after the mission")) % price
+		Widgets.act_ready(b, price)
+	else:
+		Widgets.no_action(b)
+
+## [ENTER] przy części `id`: zlecenie albo jedno zdanie, dlaczego nie teraz.
+func act(id: String) -> void:
+	var lab: bool = ui._mode == "lab"
+	var why := ""
+	match Upgrades.stage(id):
+		Upgrades.Stage.FITTED, Upgrades.Stage.OWNED:
+			why = tr("Already known — fit it at the workshop bench.") if lab else tr("Already made — fit it at the workshop bench.")
+		Upgrades.Stage.MACHINING:
+			why = tr("On the lathe — ready after the next mission.")
+		Upgrades.Stage.QUEUED:
+			why = tr("The lathe takes it when a slot is free") + "."
+		Upgrades.Stage.RESEARCH:
+			why = tr("Being researched — ready after the next mission.")
+		Upgrades.Stage.SCHEMATIC:
+			if lab:
+				why = tr("Already researched — make it on the lathe downstairs.")
+			else:
+				Scrap.request_machining(id)
+		_:
+			if lab:
+				Scrap.request_research(id)
+			else:
+				why = tr("No schematic — research it at the lab first.")
+	if why != "":
+		ui._say(why, UiTheme.MUTED)
+
+## Czego nie ma na liście wierszy: geody i linijka akt (pracownia), tablica korkowa z drogą części, rysunek części (tokarka) — każde tylko
+## tam, gdzie ma co pokazać. Kolejność kartki: `_build_detail` w bench_view.gd.
+func dress(p: GunPick) -> void:
+	var lab: bool = ui._mode == "lab"
+	geode_row.visible = lab and Scrap.geodes > 0
+	if geode_row.visible:
+		geode_text.text = tr("GEODES  ·  %d") % Scrap.geodes
+		geode_btn.text = Actions.fmt(tr("[{menu_details}]  Crack one open"))
+	ui._cork.visible = lab and p.is_part()
+	ui._redacted.visible = lab
+	if lab:
+		var file := ui._redacted as LabArt.Redacted
+		file.text = tr(String(LAB_FILES[p.key])) if LAB_FILES.has(p.key) else tr("File %s · recovered from █ — do not point at █.") % String(p.cur.name)
+		file.queue_redraw()
+	# S3.3: rysunek tylko przy części ze schematem (gotowym, na tokarce albo już wykonanej) — karta przy 720p nie musi się przewijać
+	ui._blueprint.visible = ui._mode == "lathe" and p.is_part() and _schematic_ready(p.id)
+	if ui._blueprint.visible:
+		_draw_part(p)
+
+## Rysunek części tuszem na karcie zlecenia (szablon wg gniazda, tabliczka rysunkowa; LATHE_CLARITY_PLAN.md D3). Wymiary z nazwy części —
+## każda ma swoje i zawsze te same.
+func _draw_part(p: GunPick) -> void:
 	var bp := ui._blueprint as LabArt.Blueprint
-	bp.set_paper(true)
-	bp.slot = String(o["slot"])
-	bp.title = tr(String(pd.get("name", id))).to_upper()
-	bp.line2 = "%s · %s · %s" % [String(base.name), ui._v_bench._slot_label(key, String(o["slot"])).to_upper(), tr("1 PC.")]
-	var hsh = absi(hash(id))
-	bp.dims = Vector2(30 + hsh % 30, 12 + (hsh / 31) % 20)
-	bp.has_schematic = _schematic_ready(id)
+	var n := absi(hash(p.id))
+	bp.slot = p.slot
+	bp.title = Upgrades.part_name(p.id).to_upper()
+	bp.line2 = "%s · %s · %s" % [String(p.cur.name), ui._v_bench._slot_label(p.key, p.slot).to_upper(), tr("1 PC.")]
+	bp.dims = Vector2(30 + n % 30, 12 + (n / 31) % 20)
 	bp.queue_redraw()
 
 ## Część ma rysunek dla tokarki: schemat z pracowni, zlecenie na tokarce albo część już wykonana.
 static func _schematic_ready(id: String) -> bool:
 	return Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id)
 
-## Pracownia / tokarka: droga części broni specjalnej PRÓBKI › BADANIE › SCHEMAT › TOKARKA › ŁAWA — zrobione kroki zielone, bieżący z paskiem,
-## pod spodem jedno zdanie, co dalej (dawniej trzeba było to wyczytać z nawiasów przy częściach).
-func _fill_lab_chain(key: String, slot: String, id: String) -> void:
-	if id == "" or not Scrap.is_lab_part(id):
-		return
-	var rc = Scrap.research_cost(id)
-	var step = 0
-	var busy = false
-	if Scrap.has_part(id):
-		step = 5 if Profile.fitted(key, slot) == id else 4
-	elif Scrap.lathe.has(id):
+## Droga części broni specjalnej PRÓBKI › BADANIE › SCHEMAT › TOKARKA › ŁAWA: pracownia — kartki na korku, tokarka — jeden wiersz; zrobione kroki
+## zielone, bieżący z paskiem. Pod nią odręcznie etap i następny krok ze słownika `Upgrades` (UPGRADES_CLARITY_PLAN.md P2).
+func _fill_chain(p: GunPick) -> void:
+	var step := 0
+	var busy := false
+	if Scrap.has_part(p.id):
+		step = 5 if Profile.fitted(p.key, p.slot) == p.id else 4
+	elif Scrap.lathe.has(p.id):
 		step = 3
 		busy = true
-	elif Scrap.schematics.has(id):
+	elif Scrap.schematics.has(p.id):
 		step = 3
-	elif Scrap.research.has(id):
+	elif Scrap.research.has(p.id):
 		step = 1
 		busy = true
-	elif Scrap.samples >= rc.x:
+	elif Scrap.samples >= Scrap.research_cost(p.id).x:
 		step = 1
-	# E2 (UPGRADES_CLARITY_PLAN.md P2): zdanie pod łańcuchem to etap i następny krok ze słownika `Upgrades` — te same słowa co w teczce
-	var ps := Upgrades.state(id)
-	var note := "%s — %s" % [Upgrades.stage_word(int(ps["stage"])), String(ps["next"])]
-	if int(ps["short_samples"]) > 0:
-		note += "  " + tr("Elites, bosses and side goals drop samples.")
 	if ui._mode == "lab":                                     # tablica korkowa (ST-05): kartki kroków na pinezkach, czerwona nić
-		var subs = [tr("in jars"), tr("here"), tr("printout"), "ST-06", tr("fitting")]     # P4: liczba próbek tylko w nagłówku i w koszcie
+		var subs := [tr("in jars"), tr("here"), tr("printout"), "ST-06", tr("fitting")]    # P4: liczba próbek tylko w nagłówku i w koszcie
 		var steps: Array = []
 		for i in ui.LAB_STEPS.size():
 			steps.append([tr(ui.LAB_STEPS[i]), subs[i]])
@@ -143,7 +261,11 @@ func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 		ck.queue_redraw()
 	else:
 		_fill_steps(step, busy)
-	(ui._v_bench.panel_rows.take(&"note", _new_note) as Label).text = note      # wniosek odręcznie (E4, L2): jedno zdanie, co teraz
+	var ps := Upgrades.state(p.id)
+	var note := "%s — %s" % [Upgrades.stage_word(int(ps["stage"])), String(ps["next"])]
+	if int(ps["short_samples"]) > 0:
+		note += "  " + tr("Elites, bosses and side goals drop samples.")
+	(ui._v_bench.panel_rows.take(&"note", _new_note) as Label).text = note
 
 func _new_note() -> Label:
 	var l := Widgets.Pen.hand("", 10)
@@ -187,78 +309,53 @@ func _new_steps() -> HBoxContainer:
 	row.set_meta("cells", cells)
 	return row
 
-## „1 próbka” / „3 próbki” (badania kosztują 1–2 próbki).
-func _samples_text(n: int) -> String:
-	return tr_n("%d sample", "%d samples", n) % n                # plural.csv: 1 próbka / 2–4 próbki / 5 próbek
-
-func _on_machining_result(id: String, ok: bool, reason: String) -> void:
+func _on_machining_result(id: String, _ok: bool, reason: String) -> void:
 	if not ui._open:
 		return
-	var nm := tr(String(Parts.get_part(id).get("name", id)))
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			if Scrap.chain_has(id):                                  # E3: pełna tokarka — schemat w kolejce, toczenie opłacone
-				ui._say(tr("%s queued — the lathe takes it when a slot is free.") % nm, UiTheme.OK)
+				ui._say(tr("%s queued — the lathe takes it when a slot is free.") % Upgrades.part_name(id), UiTheme.OK)
 			else:
-				ui._say(tr("%s on the lathe — ready after the next mission.") % nm, UiTheme.OK)
+				ui._say(tr("%s on the lathe — ready after the next mission.") % Upgrades.part_name(id), UiTheme.OK)
 			ui._v_fx._success_fx()
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Scrap.machine_price(id), UiTheme.DANGER)
+			ui._refuse_poor(Scrap.machine_price(id))
 		"busy":
 			ui._say(tr_n("The lathe is busy — %d job per mission.", "The lathe is busy — %d jobs per mission.", Scrap.LATHE_SLOTS) % Scrap.LATHE_SLOTS, UiTheme.MUTED)
 		"noschem":
 			ui._say(tr("No schematic — research it at the lab first."), UiTheme.MUTED)
 		"owned":
 			ui._say(tr("Already made."), UiTheme.MUTED)
-		"off":
-			ui._say("No scrap in this mode.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	ui._refresh()
 
-func _on_research_result(id: String, ok: bool, reason: String) -> void:
+func _on_research_result(id: String, _ok: bool, reason: String) -> void:
 	if not ui._open:
 		return
-	var nm := tr(String(Parts.get_part(id).get("name", id)))
-	var cost := Scrap.research_cost(id)
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
-			ui._say(tr("%s ordered — schematic after the next mission, part after the one after.") % nm, UiTheme.OK)
+			ui._say(tr("%s ordered — schematic after the next mission, part after the one after.") % Upgrades.part_name(id), UiTheme.OK)
 			ui._v_fx._success_fx()
 			_hear_jars()                                            # D2a: preparaty w słojach „słyszą” pracę pracowni (P3)
 		"samples":
-			ui._say(tr("Not enough samples (%d needed) — elites and bosses drop them.") % cost.x, UiTheme.DANGER)
+			ui._say(tr("Not enough samples (%d needed) — elites and bosses drop them.") % Scrap.research_cost(id).x, UiTheme.DANGER)
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Scrap.chain_price(id), UiTheme.DANGER)
+			ui._refuse_poor(Scrap.chain_price(id))
 		"busy":
 			ui._say(tr_n("The lab is busy — %d project per mission.", "The lab is busy — %d projects per mission.", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS, UiTheme.MUTED)
 		"locked":
 			ui._say(tr("Buy the gun at the workshop bench first."), UiTheme.MUTED)
 		"owned":
 			ui._say(tr("Already known."), UiTheme.MUTED)
-		"off":
-			ui._say("No scrap in this mode.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	ui._refresh()
 
 ## Preparaty w słojach na biurku (station_state3d.gd `hear`) zwracają się w losową stronę — pracownia coś zrobiła.
 func _hear_jars() -> void:
-	var st = ui._station.get_meta("state3d") if ui._station != null and is_instance_valid(ui._station) and ui._station.has_meta("state3d") else null
+	var st = ui._station_state()
 	if st != null:
 		st.hear(1.0 if randf() < 0.5 else -1.0)
 
@@ -267,19 +364,16 @@ func _on_geode_opened(res: Dictionary) -> void:
 	if not ui._open:
 		return
 	if int(res.get("by", -1)) == NoiseMgr.local_id():
-		match String(res.get("reason", "")):
+		var reason := String(res.get("reason", ""))
+		match reason:
 			"ok":
 				ui._say(tr("Geode cracked open") + " — " + Scrap.geode_text(res), UiTheme.OK)
 				ui._v_fx._success_fx()
 				_hear_jars()
 			"none":
 				ui._say(tr("No geodes — dig them out of ore veins."), UiTheme.MUTED)
-			"station":
-				ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-			"repeat":
-				ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
 			_:
-				ui._say("Cannot do that.", UiTheme.DANGER)
+				ui._refuse(reason)
 	ui._refresh()
 
 ## L3: nakładka etykiet tokarki (budowana raz, z panelem).
@@ -310,8 +404,7 @@ func sync_lathe_labels() -> void:
 		return
 	var lab: bool = ui._mode == "lab"
 	var press: bool = ui._mode == "press"                  # PRESS_CLARITY_PLAN.md D6–D7: etykiety prasy tym samym rzędem
-	var st = ui._station.get_meta("state3d") if ui._open and ui._mode in ["lathe", "lab", "press"] and ui._station != null \
-		and is_instance_valid(ui._station) and ui._station.has_meta("state3d") else null
+	var st = ui._station_state() if ui._open and ui._mode in ["lathe", "lab", "press"] else null
 	if st != null and lab:
 		st.set_lab_pick(_lab_pick())
 	if st != null and press:

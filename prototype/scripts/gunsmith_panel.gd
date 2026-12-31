@@ -701,42 +701,17 @@ func _note(text: String, col: Color) -> void:
 	Widgets.Pen.tint(l, col)
 
 func _form(label: String, text: String, col: Color, was := "") -> Widgets.FormRow:
-	var row := _summary_rows.take(&"form", func() -> Widgets.FormRow: return Widgets.FormRow.new("", "")) as Widgets.FormRow
+	var row := _summary_rows.take(&"form", Widgets.new_form_row) as Widgets.FormRow
 	row.put(label, text, col, was)
 	return row
 
 ## Słupki porównania (BENCH_CLARITY_PLAN.md C3): najwyżej BARS zmian największych, znacznik = przed (teraz / fabryczna), wypełnienie = po
-## (po zamianie / twoja broń), zawsze „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) jako wpis tekstowy.
+## (po zamianie / twoja broń); resztę pokazuje [V].
 func _present_bars(bars: Array) -> void:
 	var legend: Array = _payload.get("legend", ["", ""])
-	var key := _summary_rows.take(&"legend", func() -> Label:
-		var l := Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
-		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		return l) as Label
-	key.text = "│ %s   ▬ %s   · %s" % [legend[0], legend[1], tr("longer = better")]
-	for c: Dictionary in bars.slice(0, BARS):
-		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
-		if bool(c.get("bool", false)):
-			_form(String(c["label"]), String(c["text"]), col)
-			continue
-		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-		var row := _summary_rows.take(&"bar", func() -> Widgets.CompareRow: return Widgets.CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)) as Widgets.CompareRow
-		row.put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
+	Widgets.compare_rows(_summary_rows, String(legend[0]), String(legend[1]), bars.slice(0, BARS))
 	if bars.size() > BARS:
 		(_summary_rows.take(&"more", _ink.bind("", 7)) as Label).text = tr("+%d more · %s all") % [bars.size() - BARS, Actions.text("menu_details")]
-
-## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
-static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
-	const TOP := 0.85
-	if lower:
-		var m := minf(a, b)
-		var fa := TOP if a <= 0.0001 else TOP * maxf(m, 0.0) / a
-		var fb := TOP if b <= 0.0001 else TOP * maxf(m, 0.0) / b
-		return Vector2(maxf(fa, 0.06), maxf(fb, 0.06))
-	var hi := maxf(a, b)
-	if hi <= 0.0001:
-		return Vector2(0.06, 0.06)
-	return Vector2(maxf(TOP * maxf(a, 0.0) / hi, 0.06), maxf(TOP * maxf(b, 0.0) / hi, 0.06))
 
 ## Wpisy karty jak dawniej: pełna tabela [V] albo podstawowe parametry broni bez części (stary wpis przekreślony przy zmianie).
 func _present_rows() -> void:

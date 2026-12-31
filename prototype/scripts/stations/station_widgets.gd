@@ -607,9 +607,6 @@ class FormHead extends HBoxContainer:
 		title.text = t
 		code.text = c
 
-## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
-## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
-## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
 # ---------------------------------------------------------------- wspólne kawałki karty
 
 ## Cienka kreska między częściami karty; `paper_rule` — ta sama na kartce.
@@ -653,6 +650,25 @@ static func dress_action(b: Button) -> void:
 		b.add_theme_color_override(c, boxes["fg"])
 	b.add_theme_constant_override("outline_size", 0)
 
+## Przycisk akcji na początku wypełniania karty: widoczny, czynny, bez stanu i bez paska złomu.
+static func clear_action(b: Button) -> void:
+	b.disabled = false
+	b.modulate.a = 1.0
+	act_state(b, "", 0)
+	scrap_progress(b, -1.0)
+
+## Czynność za `price` złomu (0 — darmowa); przy braku złomu pasek postępu pokazuje, ile już jest (C3).
+static func act_ready(b: Button, price := 0) -> void:
+	act_state(b, "ready", price)
+	if Scrap.enabled() and Scrap.bank < price:
+		scrap_progress(b, float(Scrap.bank) / float(price))
+
+## Nie ma czego zrobić: przycisk znika, a jego miejsce zostaje i karta nie skacze. Spacja trzyma wysokość — pusty przycisk jest o wiersz niższy.
+static func no_action(b: Button) -> void:
+	b.text = " "
+	b.disabled = true
+	b.modulate.a = 0.0
+
 ## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
 static func scrap_progress(b: Button, frac: float) -> void:
 	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
@@ -675,6 +691,48 @@ static func scrap_progress(b: Button, frac: float) -> void:
 		bar.offset_top = -4.0
 		bar.offset_bottom = -2.0
 
+# ---------------------------------------------------------------- słupki „przed → po”
+
+## Zmiany `changes` (Upgrades.changes: label, text, kind, a, b, lower, bool) na liście `rows` — ława, pracownia, tokarka i prasa: legenda, a pod
+## nią słupek na zmianę, zawsze „dłuższy = lepiej”; zmiana bez skali (tryb ognia, nowy efekt) samym wpisem. Bez zmian — nic.
+static func compare_rows(rows: RowPool, before: String, after: String, changes: Array) -> void:
+	if changes.is_empty():
+		return
+	(rows.take(&"legend", _new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [before, after, TranslationServer.translate("longer = better")]
+	for c: Dictionary in changes:
+		var kind := int(c["kind"])
+		var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
+		if bool(c.get("bool", false)):
+			(rows.take(&"form", new_form_row) as FormRow).put(String(c["label"]), String(c["text"]), col)
+			continue
+		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
+		(rows.take(&"bar", _new_bar) as CompareRow).put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
+
+## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
+static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
+	const TOP := 0.85
+	if lower:
+		var m := minf(a, b)
+		var fa := TOP if a <= 0.0001 else TOP * maxf(m, 0.0) / a
+		var fb := TOP if b <= 0.0001 else TOP * maxf(m, 0.0) / b
+		return Vector2(maxf(fa, 0.06), maxf(fb, 0.06))
+	var hi := maxf(a, b)
+	if hi <= 0.0001:
+		return Vector2(0.06, 0.06)
+	return Vector2(maxf(TOP * maxf(a, 0.0) / hi, 0.06), maxf(TOP * maxf(b, 0.0) / hi, 0.06))
+
+## Pusty wiersz formularza na listę (`RowPool.take`).
+static func new_form_row() -> FormRow:
+	return FormRow.new("", "")
+
+static func _new_bar() -> CompareRow:
+	return CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)
+
+static func _new_legend() -> Label:
+	var l := Pen.typed("", 7, UiTheme.INK_MUTED)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	return l
+
 # ---------------------------------------------------------------- etykiety nad modelem w świecie
 
 const LABEL_FONT := 15                       ## rozmiar napisu etykiety nad modelem (nakładka bez skali karty)
@@ -682,6 +740,9 @@ const LABEL_LINE := Color(0.77, 0.69, 0.44, 0.65)
 const LABEL_PIN := Color(0.93, 0.69, 0.3)
 const LABEL_THICK := 1.6
 
+## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
+## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
+## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
 static func world_label(b: Button, selected: bool) -> void:
 	if not _label_boxes.has(selected):
 		_label_boxes[selected] = [0.62, 0.78].map(func(dark: float) -> StyleBoxFlat:

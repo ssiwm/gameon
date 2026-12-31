@@ -535,7 +535,6 @@ func open(mode := "bench", cue := "") -> void:
 	if _mode == "lathe":
 		_lathe_tabs()
 	_msg.text = ""
-	_hint.text = StationKit.tape_text(_controls_hint())
 	_sel = _v_bench._initial_selection()
 	_opt = _v_bench._first_part_opt()
 	_bank_shown = -1                                       # po otwarciu portfel od razu pokazuje stan, odlicza dopiero zmianę
@@ -650,13 +649,13 @@ func _end_mount(quiet := false) -> void:
 
 ## Broń rozłożona na części u tego gracza (strip_view.gd) albo null — broń bez takiego widoku, inne stanowisko, jeszcze się wczytuje.
 func _strip() -> Variant:
-	var st = _bench_state()
+	var st = _station_state()
 	var v = st.get("strip") if st != null else null
 	return v if v != null and is_instance_valid(v) else null
 
 ## Oględziny części ([C]): karta zjeżdża, broń ze stołu rozchodzi się przed kamerą.
 func _strip_look(on: bool) -> void:
-	var st = _bench_state()
+	var st = _station_state()
 	if on == _strip_on or (on and (st == null or _clean_w >= 0)):
 		return
 	var ok: bool = st != null and st.strip_look(on)
@@ -1133,17 +1132,39 @@ func _station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) ->
 	else:
 		Audio.play(key, Audio.BUS_UI, vol_db, pitch)
 
-## Kontroler broni lokalnego gracza (masa ekwipunku w nagłówku ławy) albo null.
+## Kontroler broni lokalnego gracza (noszone bronie, nabój w magazynku, masa ekwipunku) albo null.
 func _local_wc() -> Node:
-	for p in get_tree().get_nodes_in_group("players"):
-		if not p.is_bot and p.is_multiplayer_authority():
-			return p.weapons
-	return null
+	var me := _local_player()
+	return me.get("weapons") as Node if me != null else null
+
+## Stan otwartego stanowiska w świecie (station_state3d.gd) albo null.
+func _station_state() -> Variant:
+	if _station == null or not is_instance_valid(_station) or not _station.has_meta("state3d"):
+		return null
+	return _station.get_meta("state3d")
 
 func _say(text: String, col: Color) -> void:
 	_msg.text = text
 	_msg.add_theme_color_override("font_color", col)
 	_msg_t = 3.0
+
+## Odmowa serwera wspólna dla wszystkich operacji stanowisk (scrap.gd `station_reason`, odstęp między próbami). Powody własne operacji —
+## brak próbek, pełna prasa — mówi jej widok.
+func _refuse(reason: String) -> void:
+	match reason:
+		"station":
+			_say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
+		"repeat":
+			_say(tr("Please wait before repeating this action."), UiTheme.MUTED)
+		"off":
+			_say("No scrap in this mode.", UiTheme.MUTED)
+		_:
+			_say("Cannot do that.", UiTheme.DANGER)
+
+## Za mało złomu na operację za `price`: licznik w nagłówku drga, komunikat mówi, ile trzeba.
+func _refuse_poor(price: int) -> void:
+	_drum.broke()
+	_say(tr("Not enough scrap (%d needed).") % price, UiTheme.DANGER)
 
 # ---------------------------------------------------------------- odświeżanie
 
@@ -1161,17 +1182,16 @@ func _refresh_stale() -> void:
 
 func _refresh() -> void:
 	_stale = false
+	if not _open:
+		return
 	_refresh_body()
-	if _open:
-		for b in [_action, _p_action, _l_action]:
-			Widgets.dress_action(b)
-		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
-		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
-		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1 or _page == 4:
-			_hint.text = StationKit.tape_text(_controls_hint())
-		# STATION_UX_PLAN.md S0 (D2a): po zbudowaniu treści żaden tekst karty, taśmy, komunikatu ani etykiet w świecie nie jest mniejszy niż
-		# StationKit.CARD_MIN_PT — widoki stanowisk budują wiersze z literałami 7–10 pt, filtr je podnosi
-		fonts_raised += StationKit.floor_fonts(self, StationKit.CARD_MIN_PT, _closed_pages())
+	for b in [_action, _p_action, _l_action]:
+		Widgets.dress_action(b)
+	# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma mówi, czy czynność jest możliwa, więc idzie po karcie
+	_hint.text = StationKit.tape_text(_controls_hint())
+	# STATION_UX_PLAN.md S0 (D2a): po zbudowaniu treści żaden tekst karty, taśmy, komunikatu ani etykiet w świecie nie jest mniejszy niż
+	# StationKit.CARD_MIN_PT — widoki stanowisk budują wiersze z literałami 7–10 pt, filtr je podnosi
+	fonts_raised += StationKit.floor_fonts(self, StationKit.CARD_MIN_PT, _closed_pages())
 
 ## Strony karty schowane przez `_refresh_body`. Tylko ona je pokazuje, a zaraz po niej idzie filtr fontów, więc nic nie wchodzi na ekran
 ## z małym napisem; przeglądanie wszystkich ok. 800 kontrolek panelu co krok kursora trwało tyle, co reszta karty.
@@ -1181,8 +1201,6 @@ func _closed_pages() -> Array:
 	return pages.filter(func(p: Control) -> bool: return not p.visible)
 
 func _refresh_body() -> void:
-	if not _open:
-		return
 	_v_fx._tick_wallet()
 	for pi in _page_btns.size():
 		var on_page := _page
@@ -1195,7 +1213,6 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	# S0: pracownia też — tabliczka, zakładki i złom w 11 pt nie mieszczą się w jednym wierszu karty BENCH_CARD_W
 	_header_rows(_mode in ["bench", "lathe", "lab"])
-	_hint.text = StationKit.tape_text(_controls_hint())
 	if _card.get_meta(&"clipboard", not _clipboard()) != _clipboard():      # nowe tło przelicza całą kartę, także takie samo
 		_card.set_meta(&"clipboard", _clipboard())
 		_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
@@ -1212,26 +1229,21 @@ func _refresh_body() -> void:
 	_l_action.visible = _page == 3
 	for body in [_arms_body, _sup_body, _perk_body, _look_body, _dev_body]:
 		body.get_parent().visible = body.visible
-	if _page == 4:
-		_v_dev.refresh()
-		_card.reset_size()
-		return
-	if _page == 3:
-		_v_locker._refresh_look()
-		_card.reset_size()
-		return
-	if _page == 2:
-		_v_locker._refresh_perks()
-		_card.reset_size()
-		return
-	if _page == 1:
-		_v_supply._refresh_supplies()
-		_card.reset_size()
-		return
-	var arms := _v_bench._arms_list()
-	if not arms.is_empty() and not arms.has(_sel):
-		_sel = _v_bench._initial_selection()
-	_v_bench._refresh_detail(int(LIST[_sel]))
+	match _page:
+		1:
+			_v_supply._refresh_supplies()
+		2:
+			_v_locker._refresh_perks()
+		3:
+			_v_locker._refresh_look()
+		4:
+			_v_dev.refresh()
+		_:
+			var arms := _v_bench._arms_list()
+			if not arms.is_empty() and not arms.has(_sel):
+				_sel = _v_bench._initial_selection()
+			_v_bench._refresh_detail(int(LIST[_sel]))
+	_card.reset_size()
 
 func _connection_lost() -> void:
 	_pending_part.clear()
@@ -1254,9 +1266,7 @@ func _inspect() -> void:
 
 ## Broń w imadle ławy w świecie (station_state3d.gd przypięty do węzła ławy) albo null (headless, brak modeli).
 func _bench_world_gun() -> Node3D:
-	if _station == null or not is_instance_valid(_station) or not _station.has_meta("state3d"):
-		return null
-	var st = _station.get_meta("state3d")
+	var st = _station_state()
 	return st.bench_gun_node() if st != null and st.has_method("bench_gun_node") else null
 
 ## Węzły gniazda `slot` w broni w imadle (części zamontowane w profilu) — [broń, węzły].
@@ -1341,12 +1351,6 @@ func _header_rows(two: bool) -> void:
 			to.add_child(n)
 	_head2.visible = two
 
-## Stan stanowiska ławy w świecie (station_state3d.gd) albo null.
-func _bench_state() -> Variant:
-	if _station == null or not is_instance_valid(_station) or not _station.has_meta("state3d"):
-		return null
-	return _station.get_meta("state3d")
-
 ## B2: część pod kursorem karty — id części (z modelem albo bez) wybranej w zamówieniu, która nie jest teraz zamontowana; "" — nic.
 func _preview_part() -> String:
 	var w := int(LIST[_sel])
@@ -1364,7 +1368,7 @@ func _preview_part() -> String:
 
 ## B2: przymiarka na ławie — wybrana część leży na filcu z karteczką zmian, obecna część gniazda wysuwa się lekko z broni.
 func _world_preview(on: bool) -> void:
-	var st = _bench_state()
+	var st = _station_state()
 	var id := _preview_part() if on else ""
 	if st != null:
 		st.set_bench_preview(id)

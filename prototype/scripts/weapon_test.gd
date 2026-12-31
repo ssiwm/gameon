@@ -3149,7 +3149,7 @@ func _t_research() -> void:
 		var board_ok: bool = wui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [Scrap.samples, 1, Scrap.LAB_SLOTS] 			and rows.any(func(t: String) -> bool: return t.contains(tr(String(Parts.get_part("lr7_diffuser")["name"]))) and t.contains(Upgrades.tag("lr7_diffuser")))      # E2: etap ze słownika `Upgrades` („W badaniu”)
 		var loc0 := TranslationServer.get_locale()
 		TranslationServer.set_locale("pl")                       # odmiana: 1 próbka / 2 próbki / 5 próbek (dawniej „5 próbki”)
-		var plural_ok: bool = wui._v_lab._samples_text(1) == "1 próbka" and wui._v_lab._samples_text(2) == "2 próbki" and wui._v_lab._samples_text(5) == "5 próbek"
+		var plural_ok: bool = Upgrades.short_text(0, 1) == "1 próbka" and Upgrades.short_text(0, 2) == "2 próbki" and Upgrades.short_text(0, 5) == "5 próbek"
 		TranslationServer.set_locale(loc0)
 		wui.close()
 		Scrap.research = res_b

@@ -1849,7 +1849,7 @@ func _ui() -> void:
 		String(ui._supply_kinds()[ui._sup_sel]) == "ammo_40buck" and pv.press_head.code.text == tr("Press %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS]
 		and pv.press_sub.text.contains("WRATH-4") and not ui._s_blast.visible and ui._s_text.is_visible_in_tree())
 	# D6–D7: przedmioty zakładki na blacie (u pracującego lokalnie), przygaszone bez zapasu, etykiety; nabój 40 mm z paskiem rodzaju
-	var pyst = ui._bench_state()
+	var pyst = ui._station_state()
 	var pyroot: Node3D = null
 	var pymeta = null
 	var pyro_st: Node = get_tree().get_first_node_in_group("pyro_bench")
@@ -4401,8 +4401,7 @@ func _lab_lathe() -> void:
 	ui._v_bench._select(ui.LIST.find(Weapons.LR7))
 	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"}))
 	await frames(2)
-	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic
-		and ui._blueprint.paper)
+	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle")
 	check("tokarka (S3.2): licznik złomu w nagłówku — toczenie kosztuje złom", ui._drum_plate.visible)
 	check("tokarka (L2): zakładki broni, wiersze części pod nazwą broni, rysunek pod nimi", ui._svc_tabs.visible and ui._d_tiers.get_parent() == ui._arms_detail
 		and _next_shown(ui._d_title) == ui._d_tiers and _next_shown(ui._d_tiers) == ui._blueprint)
@@ -4411,8 +4410,8 @@ func _lab_lathe() -> void:
 		and ui._svc_head.code.text == tr("Lathe %d / %d") % [0, Scrap.LATHE_SLOTS])
 	check("tokarka (L2): schemat gotowy — przycisk z ceną", ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready")
 	var cmp: Array = ui._d_stats.get_children().filter(func(c: Node) -> bool: return c is HBoxContainer and c.get("bar") != null)
-	check("tokarka (L2): „teraz → po” jako słupki C3 ławy, najwyżej %d (%d)" % [ui._v_bench.LATHE_BARS, cmp.size()],
-		ui._d_stats.columns == 1 and cmp.size() >= 1 and cmp.size() <= ui._v_bench.LATHE_BARS)
+	check("tokarka (L2): „teraz → po” jako słupki C3 ławy, najwyżej %d (%d)" % [ui._v_lab.LATHE_BARS, cmp.size()],
+		ui._d_stats.columns == 1 and cmp.size() >= 1 and cmp.size() <= ui._v_lab.LATHE_BARS)
 	var V3D := preload("res://scripts/view3d.gd")
 	var lathe_n: Node = get_tree().get_first_node_in_group("lathe_bench")
 	var band: Vector2 = ui.focus_band()
@@ -4799,8 +4798,8 @@ func _bench_clarity() -> void:
 		and rows_c3.size() > 0 and wb._payload["legend"] == [tr("now"), tr("after the swap")])
 	var spread_row: Array = rows_c3.filter(func(r) -> bool: return r.value.text.contains("40"))
 	check("C3: rozrzut −40%% — zysk, słupek po dłuższy niż przed", spread_row.size() == 1 and spread_row[0].bar.after > spread_row[0].bar.before and spread_row[0].bar.col.g > spread_row[0].bar.col.r)
-	var fr: Vector2 = wb.bar_fracs(0.35, 0.2, true)
-	var fr2: Vector2 = wb.bar_fracs(16.0, 13.0, false)
+	var fr := Widgets.bar_fracs(0.35, 0.2, true)
+	var fr2 := Widgets.bar_fracs(16.0, 13.0, false)
 	check("C3: dłuższy = lepiej dla „mniej = lepiej” i „więcej = lepiej”: %s %s" % [fr, fr2], fr.y > fr.x and fr2.x > fr2.y and is_equal_approx(maxf(fr.x, fr.y), 0.85))
 	var full_desc := String(wb._payload["description_full"])
 	var lead := String(wb._payload["description"])

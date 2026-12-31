@@ -630,7 +630,7 @@ func _refresh_perks() -> void:
 	role.text = tr(String(PERK_ROLE.get(id2, "")))
 	effect_rows.begin()
 	for r: Array in perk_effects(id2):
-		var fr: Widgets.FormRow = effect_rows.take(&"effect", ui._v_bench._new_entry)
+		var fr: Widgets.FormRow = effect_rows.take(&"effect", Widgets.new_form_row)
 		fr.put(String(r[0]), String(r[1]))
 		fr.set_meta("key", String(r[0]))
 	effect_rows.end()
@@ -773,7 +773,7 @@ func build_world_labels() -> void:
 ## wisi z przodu i świeci; etykiety „SLOT 1 · WETERAN” nad naszywkami albo nazwa stroju nad nim. Zamknięty panel — szafka pokazuje
 ## to, co gracz nosi.
 func sync_world() -> void:
-	var st = ui._bench_state() if ui._open and ui._mode == "locker" else null
+	var st = ui._station_state() if ui._open and ui._mode == "locker" else null
 	if st != null and st.has_method("set_locker_pick"):
 		var c := _selected_look()
 		st.set_locker_pick(c if ui._page == 3 else Profile.look, ui._perk_slot if ui._page == 2 else -1, Settings.fx_mult() > 0.0)
@@ -823,7 +823,7 @@ func sync_world() -> void:
 
 ## Punkt ekranu (układ panelu) naszywki slotu `si` (−1 — wybranego stroju) z rzutu kadru kamery świata; INF — brak albo poza kadrem.
 func world_anchor(si: int) -> Vector2:
-	var st = ui._bench_state()
+	var st = ui._station_state()
 	var n: Node3D = (st.patch_node(si) if si >= 0 else st.outfit_node()) if st != null and st.has_method("patch_node") else null
 	if n == null or ui.size.y <= 0.0 or not n.is_inside_tree():
 		return Vector2(INF, INF)
@@ -845,6 +845,6 @@ func world_anchor(si: int) -> Vector2:
 func hide_world() -> void:
 	if world_labels != null:
 		world_labels.visible = false
-	var st = ui._bench_state()
+	var st = ui._station_state()
 	if st != null and st.has_method("set_locker_pick"):
 		st.set_locker_pick(-1, -1, false)
