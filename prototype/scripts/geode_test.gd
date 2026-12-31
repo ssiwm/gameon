@@ -180,8 +180,8 @@ func _card() -> void:
 		return
 	wui.open("lab")
 	await _frames(0.2)
-	var btn: Button = wui._lab_board_rows.find_child("CrackGeode", true, false)
-	check("karta pracowni (LAB_CLARITY_PLAN.md P1): wiersz GEODY · 2 z przyciskiem", wui._lab_board.visible and btn != null and btn.visible)
+	var row: Control = wui._v_lab.geode_row
+	check("karta pracowni (LAB_CLARITY_PLAN.md P1): wiersz „%s” z przyciskiem" % wui._v_lab.geode_text.text, row.is_visible_in_tree() and wui._v_lab.geode_text.text == tr("GEODES  ·  %d") % 2)
 	var smp0 := Scrap.samples
 	Scrap.geode_roll = 0.1
 	Scrap._action_at.clear()
@@ -194,12 +194,10 @@ func _card() -> void:
 	check("[%s] w karcie pracowni rozbija geodę (geody %d, próbki +%d, napis „%s”)" % [Actions.key("menu_details"), Scrap.geodes, Scrap.samples - smp0, wui._msg.text],
 		Scrap.geodes == 1 and Scrap.samples == smp0 + 1 and String(wui._msg.text).contains(tr("Geode cracked open")))
 	Scrap._action_at.clear()
-	btn = wui._lab_board_rows.find_child("CrackGeode", true, false)
-	if btn != null:
-		btn.pressed.emit()
+	if row.visible:
+		wui._v_lab.geode_btn.pressed.emit()
 	await _frames(0.2)
-	btn = wui._lab_board_rows.find_child("CrackGeode", true, false)
-	check("przycisk rozbija ostatnią; bez geod wiersz znika", Scrap.geodes == 0 and btn == null)
+	check("przycisk rozbija ostatnią; bez geod wiersz znika", Scrap.geodes == 0 and not row.visible)
 	wui.close()
 	Scrap.geode_roll = -1.0
 

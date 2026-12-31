@@ -30,8 +30,8 @@ func _tick_wallet() -> void:
 		ui._drum.shown = v                                     # bębny obracają się płynnie jak w liczniku mechanicznym
 		ui._wallet.text = "%d" % ui._bank_shown, float(from), float(target), 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
-## Udana operacja: potwierdzenie UI, dźwięk stanowiska (magazynek na ławie, łuski przy prasie, ogniwo w pracowni…) i krótki błysk wybranego kafla.
-## `world` = false: dźwięk przedmiotu zagra animacja montażu na ławie (I4, gun_stage.gd `MOUNT_SOUNDS`) albo `_present_committed`.
+## Udana operacja: potwierdzenie UI, dźwięk stanowiska (magazynek na ławie, łuski przy prasie, ogniwo w pracowni…), pieczątka i krótki błysk
+## wybranej zakładki albo wiersza. `world` = false: dźwięk przedmiotu gra montaż na ławie w świecie (mount_table.gd) albo `_present_committed`.
 func _success_fx(vol_db := -4.0, world := true) -> void:
 	Audio.play("ui_confirm", Audio.BUS_UI, vol_db)
 	var snd: Array = ui.STATION_SOUNDS.get(ui._mode, [])
@@ -42,10 +42,8 @@ func _success_fx(vol_db := -4.0, world := true) -> void:
 		return
 	var tile: Control = null
 	match ui._page:
-		0:
-			tile = ui._tiles[ui._sel] if not (ui._mode == "bench") else null      # ława 3D ma własną animację montażu
 		1:
-			tile = ui._sup_tiles[ui._sup_sel]
+			tile = ui._sup_tiles[ui._sup_sel]                   # prasa i pirotechnika nie mają zakładek przedmiotów (null)
 		2, 3:
 			tile = ui._v_locker.sel_row()                       # LOCKER_CLARITY_PLAN.md K1: wiersz na kartce szafki
 	if tile == null or not tile.is_visible_in_tree():

@@ -12,7 +12,7 @@ const StripView := preload("res://scripts/strip_view.gd")
 const StripLabels := preload("res://scripts/stations/strip_labels.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunShape := preload("res://scripts/gun_shape.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -248,7 +248,6 @@ func build_tabs(col: Control) -> void:
 	ui._svc_tabs = HFlowContainer.new()
 	ui._svc_tabs.add_theme_constant_override("h_separation", 2)
 	ui._svc_tabs.add_theme_constant_override("v_separation", 0)
-	ui._svc_tabs.visible = false
 	col.add_child(ui._svc_tabs)
 	for i in ui.LIST.size():
 		var t := Widgets.FolderTab.new()
@@ -256,33 +255,11 @@ func build_tabs(col: Control) -> void:
 		t.pressed.connect(ui._select.bind(i))
 		ui._svc_tabs.add_child(t)
 
-## Nagłówek druku na karcie (konserwacja i pracownia, E4).
+## Nagłówek druku na karcie (konserwacja, pracownia, tokarka).
 func build_head(v: Control) -> void:
 	ui._svc_head = Widgets.FormHead.new()
-	ui._svc_head.visible = false
 	v.add_child(ui._svc_head)
 
-## Krój druku karty: formularz konserwacji i dziennik pracowni (E4) — nagłówek formularza, opisy maszynopisem. Pozostałe stanowiska bez zmian.
-func _print_skin() -> void:
-	# K2: karta konserwacji bez numeru ewidencyjnego — stoi na tabliczce stanowiska
-	# L2: karta zlecenia tokarki — w rogu zajęte pozycje tokarki; szlifierka — karta ostrzenia
-	var lathe_n := tr("Lathe %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]
-	# LAB_CLARITY_PLAN.md D3: dziennik pracowni — w rogu próbki (jedyne miejsce w karcie poza kosztem) i zajęte stanowiska badań
-	var lab_n := tr("Samples %d · lab %d / %d") % [Scrap.samples, Scrap.research.size(), Scrap.LAB_SLOTS]
-	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", lab_n],
-		"lathe": ["SHARPENING CARD", ""] if ui._grind else ["WORK ORDER CARD", lathe_n]}.get(ui._mode, [])
-	ui._svc_head.visible = not form.is_empty()
-	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode in ["lab", "lathe"] else 0.0      # miejsce na pieczątkę „ZBADANO” / „PRZYJĘTO” obok nazwy
-	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if not form.is_empty():
-		ui._svc_head.put(tr(String(form[0])), String(form[1]))
-	for l: Label in [ui._d_tag, ui._d_text]:
-		if l.has_theme_font_override("font") != form.is_empty():
-			continue                                         # już w tym kroju
-		if not form.is_empty():
-			l.add_theme_font_override("font", UiTheme.whisper_font())
-		else:
-			l.remove_theme_font_override("font")
 
 ## Zakładki: widoczne bronie stanowiska, wybrana, stan i czerwony róg przy pilnej; broń z karty leży na stole w świecie.
 func sync_tabs() -> void:
@@ -318,25 +295,23 @@ func _lathe_urgent(w: int) -> bool:
 			return true
 	return false
 
-## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, bez podglądu 3D (broń leży na stole w świecie), czynność
-## wybiera się wierszem (strzałki w lewo / w prawo albo klik). Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia” — nie mieści się
-## obok kartki w stałej szerokości karty, a zakładki z czerwonym rogiem mówią, które bronie czekają. Pozostałe stanowiska: karta jak dotąd.
-func _service_skin(on: bool) -> void:
-	_print_skin()
-	if on:
-		ui._legacy_stage.visible = false
-	ui._d_tag.visible = not on                               # K2: bez wiersza meta ławy (części, zabójstwa, wprawa, nabój)
+## Druk karty (E2, E4): nagłówek formularza konserwacji, dziennika pracowni albo zlecenia tokarki, a pod nim to, co stanowisko pokazuje —
+## czynność wybiera się wierszem, broń zakładką teczki. Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia”: zakładki z czerwonym
+## rogiem mówią, które bronie czekają.
+func _service_skin() -> void:
+	match String(ui._mode):
+		"service":                                            # K2: bez numeru ewidencyjnego — stoi na tabliczce stanowiska
+			ui._svc_head.put(tr("WEAPON MAINTENANCE CARD"), "")
+		"lab":                                                # LAB_CLARITY_PLAN.md D3: w rogu próbki (jedyne miejsce w karcie poza kosztem) i zajęte stanowiska badań
+			ui._svc_head.put(tr("LABORATORY LOG"), tr("Samples %d · lab %d / %d") % [Scrap.samples, Scrap.research.size(), Scrap.LAB_SLOTS])
+		"lathe":                                              # L2: w rogu zajęte pozycje tokarki; szlifierka — karta ostrzenia
+			if ui._grind:
+				ui._svc_head.put(tr("SHARPENING CARD"), "")
+			else:
+				ui._svc_head.put(tr("WORK ORDER CARD"), tr("Lathe %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS])
 	ui._d_title.visible = true                               # konserwacja chowa go w `_name_row`
-	ui._d_tiers.visible = not on or ui._mode == "lab" or (ui._mode == "lathe" and not ui._grind)     # L2: tokarka i pracownia — wiersze części; szlifierka — pasek ostrza
-	if ui._arms_paper.get_meta("service", false) == on:
-		return
-	ui._arms_paper.set_meta("service", on)
-	# K1: karta konserwacji ma szerokość karty ARMS (`BENCH_CARD_W`) — treść bez kafli broni nie trzyma szerokości siatki kafli
-	(ui._arms_body.get_parent() as Control).custom_minimum_size.x = 0.0 if on else ui.TILE_W * ui.COLS + ui.DETAIL_W + 50.0
-	ui._legacy_stage.visible = not on
-	ui._svc_tabs.visible = on
-	ui._arms_left.visible = not on                          # kafle broni i kolumna pracowni / tokarki — konserwacja ma zakładki
-	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode in ["lab", "lathe"] else 0.0      # miejsce na pieczątkę „ZBADANO” / „PRZYJĘTO” obok nazwy
+	ui._d_tiers.visible = ui._mode == "lab" or (ui._mode == "lathe" and not ui._grind)     # L2: tokarka i pracownia — wiersze części; szlifierka — pasek ostrza
 
 ## Czyszczenie przy ławie (stan siedzi w profilu gracza, więc serwer nie bierze udziału): trwa Profile.clean_time, panel musi zostać
 ## otwarty, a gracz przy ławie — odejście, zmiana broni albo ponowne [E] przerywa i trzeba zacząć od nowa.
@@ -466,7 +441,7 @@ func _model_points(w: int) -> Dictionary:
 		var has_body := false
 		var in_comp := {}
 		for e in CleanJob.strip_order(gun, ids):
-			var b := GunStage.model_bounds_of(e[0] as Node3D, gun)
+			var b := GunShape.model_bounds_of(e[0] as Node3D, gun)
 			for mi in ((e[0] as Node).find_children("*", "MeshInstance3D", true, false) + ([e[0]] if e[0] is MeshInstance3D else [])):
 				in_comp[mi] = true
 			kinds[String(e[1])] = b if not kinds.has(String(e[1])) else (kinds[String(e[1])] as AABB).merge(b)
@@ -475,7 +450,7 @@ func _model_points(w: int) -> Dictionary:
 				has_body = true
 		for mi in gun.find_children("*", "MeshInstance3D", true, false):
 			if not in_comp.has(mi):
-				var b := GunStage.model_bounds_of(mi as Node3D, gun)
+				var b := GunShape.model_bounds_of(mi as Node3D, gun)
 				frame = b if not has_frame else frame.merge(b)
 				has_frame = true
 		if has_frame:
@@ -529,7 +504,7 @@ func anchor(id: String) -> Vector2:
 		var body: AABB = mp["body"]
 		p = origin + Vector3(CleanTable.GUN_X, CleanTable.CANVAS_Y, CleanTable.GUN_Z) - Vector3(body.get_center().x, body.position.y, body.get_center().z) + (mp["pts"][id] as Vector3)
 	else:
-		var box: AABB = GunStage.stable_bounds(String(Weapons.def(w).key))
+		var box: AABB = GunShape.stable_bounds(String(Weapons.def(w).key))
 		p = origin + Vector3(CleanTable.GUN_X + box.size.x * (float(LABEL_ALONG.get(id, 0.5)) - 0.5), CleanTable.CANVAS_Y + 0.03, CleanTable.GUN_Z)
 	var aspect: float = ui.size.x / ui.size.y
 	var q: Vector3 = StationShot.project(p, st.focus_frame(aspect, ui.focus_band(), 0.0), aspect)

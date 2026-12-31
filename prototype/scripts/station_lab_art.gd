@@ -1,14 +1,11 @@
 extends RefCounted
-## Pracownia i tokarka (STATION_CARDS_PLAN.md E4, §6 ST-05 / ST-06): tablica korkowa z łańcuchem LAB_STEPS i czerwoną nicią, akta Obiektu 86
-## z zaczernieniami (słoje z preparatami stoją od LAB_CLARITY_PLAN.md P3 w świecie — station_state3d.gd), wydruk z drukarki (`PRINTOUT`, perforacja), rysunek części z tabliczką rysunkową cyrylicą, zlecenie na szpikulcu
-## i szlifierka z iskrami w trakcie ostrzenia. Tylko prezentacja (workshop_ui.gd wypełnia dane).
+## Pracownia i tokarka (STATION_CARDS_PLAN.md E4, §6 ST-05 / ST-06): tablica korkowa z łańcuchem LAB_STEPS i czerwoną nicią, linijka akt
+## Obiektu 86 z zaczernieniami, rysunek części z tabliczką rysunkową cyrylicą. Słoje z preparatami stoją od LAB_CLARITY_PLAN.md P3 w świecie
+## (station_state3d.gd). Tylko prezentacja (lab_view.gd wypełnia dane).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const NotePalette := preload("res://scripts/note_palette.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
-
-static func printout() -> Dictionary:
-	return NotePalette.palette(NotePalette.Note.PRINTOUT)
 
 ## Tablica korkowa z kartkami kroków (przypięte pinezką, połączone czerwoną nicią). `steps` — [tytuł, podpis], `step` — bieżący,
 ## `busy` — bieżący w toku. Zrobione z ✓, bieżący w świetle lampy. Tytuł i podpis kartki w StationKit.CARD_MIN_PT (STATION_UX_PLAN.md S0;
@@ -73,32 +70,6 @@ class Redacted extends Control:
 			if part != text.split("█")[-1] or text.ends_with("█"):
 				draw_rect(Rect2(x + 2.0, 1.0, 46.0, 13.0), Color(0.03, 0.02, 0.02, 0.92))
 				x += 50.0
-
-## Wydruk z drukarki (`PRINTOUT`): ciemnozielony papier z perforacją po bokach. Styl panelu + nakładka z dziurkami.
-static func printout_box() -> StyleBoxFlat:
-	var p: Dictionary = NotePalette.palette(NotePalette.Note.PRINTOUT)
-	var b := StyleBoxFlat.new()
-	b.bg_color = p["bg"]
-	b.border_color = p["edge"]
-	b.set_border_width_all(1)
-	b.content_margin_left = 18
-	b.content_margin_right = 18
-	b.content_margin_top = 8
-	b.content_margin_bottom = 8
-	return b
-
-class Perforation extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		# nakładka leży w polu treści panelu — dziurki rysujemy na marginesach (content_margin 18 px po bokach)
-		var y := 4.0
-		while y < size.y:
-			draw_circle(Vector2(-11.0, y), 2.4, Color(0, 0, 0, 0.7))
-			draw_circle(Vector2(size.x + 11.0, y), 2.4, Color(0, 0, 0, 0.7))
-			y += 14.0
-		draw_line(Vector2(-5.0, -8.0), Vector2(-5.0, size.y + 8.0), Color(1, 1, 1, 0.05), 1.0)
-		draw_line(Vector2(size.x + 5.0, -8.0), Vector2(size.x + 5.0, size.y + 8.0), Color(1, 1, 1, 0.05), 1.0)
 
 ## Rysunek części dla tokarki (wydruk z pracowni): jeden szablon dla wszystkich części — obrys wg gniazda (soczewka, ogniwo, cewka,
 ## reszta — korpus z otworami), linia osiowa, wymiary i tabliczka rysunkowa (laboratorium Obiektu 86 — cyrylica).

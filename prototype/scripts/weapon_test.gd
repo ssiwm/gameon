@@ -2856,7 +2856,7 @@ func _t_ammo_calibers() -> void:
 	var smag := Weapons.def_build(Weapons.SRUT8, Weapons.build_of(Ammo.from_kind("ammo_mag12")["t"], 0))
 	check("prasa: 7.62 HOT obrażenia ×%.2f, zużycie ×%.1f; 12/70 MAG obrażenia ×%.2f, zużycie ×%.1f" % [mhot.damage / m0d.damage, mhot.wear / m0d.wear, smag.damage / s0d.damage, smag.wear / s0d.wear],
 		is_equal_approx(mhot.damage, m0d.damage * 1.12) and is_equal_approx(mhot.wear, m0d.wear * 2.0) and is_equal_approx(smag.damage, s0d.damage * 1.15) and is_equal_approx(smag.wear, s0d.wear * 2.0))
-	# panel prasy: same kafle amunicji specjalnej, przycisk „zamów partię” z ceną prasy, zapas w pudełkach; ława — same przedmioty
+	# panel prasy: sama amunicja specjalna, przycisk „zamów partię” z ceną prasy, zapas w pudełkach; ława — same przedmioty
 	var wui := get_tree().get_first_node_in_group("workshop_ui")
 	var ui_ok := false
 	var ui_info := "brak panelu"
@@ -2865,12 +2865,15 @@ func _t_ammo_calibers() -> void:
 		var kinds: Array = wui._supply_kinds()
 		wui._sup_sel = kinds.find("ammo_slug")
 		wui._refresh()
-		var tile = wui._sup_tiles[wui._sup_sel]
-		var vis_n: int = wui._sup_tiles.filter(func(t: Control) -> bool: return t.visible).size()
+		var press_n: int = wui._sup_list().size()
 		var press_page: int = wui._page
-		ui_info = "%d widocznych kafli, przycisk '%s', pasek %d/%d" % [vis_n, wui._action.text, tile.bar.have, tile.bar.maxn]
+		var slug_row := ""
+		for b: Button in wui._v_supply.press_rows.get_children():
+			if String(b.get_meta("kind", "")) == "ammo_slug":
+				slug_row = b.text
+		ui_info = "%d rodzajów, przycisk „%s”, wiersz „%s”" % [press_n, wui._action.text, slug_row]
 		var forty: int = Throwables.AMMO_ORDER.filter(func(k: String) -> bool: return String(Ammo.from_kind(k).get("cal", "")) == "40mm").size()
-		ui_ok = vis_n == Throwables.AMMO_ORDER.size() - forty and press_page == 1 and wui._action.text.contains(str(Scrap.press_price("ammo_slug"))) and tile.bar.have == 1 and tile.bar.maxn == 4
+		ui_ok = press_n == Throwables.AMMO_ORDER.size() - forty and press_page == 1 and wui._action.text.contains(str(Scrap.press_price("ammo_slug"))) and slug_row.contains(tr("%d / %d boxes") % [1, 4])
 		wui.close()
 		# stół pirotechniczny (1.7.355): granaty, miny, ładunki i 40 mm (od PYRO_CLARITY_PLAN.md tylko z WRATH-4); ława — same narzędzia
 		wui.open("pyro")
@@ -2880,7 +2883,7 @@ func _t_ammo_calibers() -> void:
 		wui._set_page(1)
 		wui._refresh()
 		var bench_kinds: Array = wui._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
-		var bench_vis: Array = wui._sup_tiles.filter(func(t: Control) -> bool: return t.visible)
+		var bench_vis: Array = wui._sup_tiles.filter(func(t: Control) -> bool: return t != null and t.visible)
 		ui_info += ", pirotechnika %s, ława %s" % [str(pyro_kinds), str(bench_kinds)]
 		ui_ok = ui_ok and pyro_kinds.has("frag") and pyro_kinds.has("mine") and pyro_kinds.has("charge") and not pyro_kinds.has("ammo_slug")
 		ui_ok = ui_ok and pyro_kinds.has("ammo_40buck") == Scrap.is_unlocked(Weapons.GNIEW4)     # PYRO_CLARITY_PLAN.md D2: 40 mm z wyrzutnią
@@ -2896,24 +2899,6 @@ func _t_ammo_calibers() -> void:
 			(rows[2] as Button).pressed.emit()
 			clicked = wui._opt == 2 and is_instance_valid(rows[2]) and wui._workbench._parts.get_child_count() == rows.size()
 		check("warsztat ARMS: kliknięcie wiersza części wybiera ją i przebudowuje listę (kursor %d, wierszy %d)" % [wui._opt, rows.size()], clicked)
-		# ława 3D (1.7.323): broń z częścią spod kursora, ta część świeci i wysuwa się z gniazda; na elemencie fabrycznym świecą fabryczne podzespoły.
-		# Bez czekania na klatki — gracz testu nie stoi przy ławie, więc panel sam by się zamknął; klatkę ławy wołamy ręcznie.
-		var ops: Array = wui._options(Weapons.M83)
-		var st = wui._d_stage
-		wui._opt = ops.find({"slot": "muzzle", "id": "m83_pbs1"})
-		wui._refresh()
-		st._process(0.5)
-		var hl_names: Array = st._hl.map(func(h: Dictionary) -> String: return String((h["node"] as Node).name))
-		var pulled: bool = not st._hl.is_empty() and ((st._hl[0]["node"] as Node3D).position - (st._hl[0]["base"] as Vector3)).x > 0.01
-		# BENCH_WORLD_PLAN.md B1: podgląd schowany (broń w imadle w świecie) — wysunięcie części wraca na ławie w B2; wybór części dalej świeci
-		check("ława 3D: M-83 z tłumikiem spod kursora, tłumik świeci (wysuwa się w podglądzie, gdy podgląd widoczny) (%s)" % str(hl_names),
-			st._model != null and hl_names.size() == 1 and String(hl_names[0]).begins_with("gunpart_m83_pbs1") and (pulled or wui._workbench.world))
-		wui._opt = ops.find({"slot": "muzzle", "id": ""})
-		wui._refresh()
-		hl_names = st._hl.map(func(h: Dictionary) -> String: return String((h["node"] as Node).name))
-		var no_part: bool = st._model.find_children("gunpart_*", "", false, false).filter(func(n: Node) -> bool: return String(n.name).contains("pbs1")).is_empty()
-		check("ława 3D: fabryczny wylot spod kursora — świeci podzespół __muzzle, tłumika nie ma (%s)" % str(hl_names),
-			hl_names.size() > 0 and hl_names.all(func(n: String) -> bool: return n.ends_with("__muzzle")) and no_part)
 		wui.close()
 	check("prasa, pirotechnika i ława: każde stanowisko ma swoje zaopatrzenie (%s)" % ui_info, ui_ok)
 	# zapalniki (stół pirotechniczny): ustawienie drużyny, granat i ładunek biorą wybraną długość

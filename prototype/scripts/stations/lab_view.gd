@@ -1,12 +1,11 @@
 extends RefCounted
-## Pracownia i tokarka (ST-05, ST-06): korek z łańcuchem, słoje, akta, wydruk; rysunek części na karcie tokarki.
+## Pracownia i tokarka (ST-05, ST-06): akta i droga części na korku, rysunek części na karcie tokarki, geody, etykiety w świecie.
 ## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1 — podział na widoki stanowisk). Stan panelu (kafle, etykiety, wybór) zostaje
 ## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
-const NotePaletteRef := preload("res://scripts/note_palette.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
@@ -29,6 +28,11 @@ const LAB_FILES := {
 	"ciegno6": "File SINEW-6 · silent launcher for recon in █ — recover bolts.",
 }
 
+## Geody z żyły (DIG_LOOT_PLAN.md K4) w karcie pracowni — jeden wiersz z przyciskiem, tylko gdy są (LAB_CLARITY_PLAN.md P1).
+var geode_row: HBoxContainer
+var geode_text: Label
+var geode_btn: Button
+
 ## L3 (LATHE_CLARITY_PLAN.md): etykiety tokarki w świecie — „TOKARKA n / 2” nad uchwytem i nazwa części z terminem odbioru przy każdym wałku
 ## zlecenia (station_state3d.gd `lathe_anchors`). Nakładka pełnego ekranu jak etykiety konserwacji (K5) i zaopatrzenia (Z5).
 var lathe_labels: Control
@@ -40,118 +44,43 @@ var _lathe_lines: Array = []
 func _init(panel: Control) -> void:
 	ui = panel
 
-## Pracownia i tokarka (ST-05, ST-06): prawa kolumna (odczyt części; od LAB_CLARITY_PLAN.md P1 ukryta) i tablica pod kaflami.
-func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
-	ui._arms_side = VBoxContainer.new()
-	ui._arms_side.add_theme_constant_override("separation", 10)
-	ui._arms_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	ui._arms_side.visible = false
-	body.add_child(ui._arms_side)
-	ui._printout = PanelContainer.new()                      # odczyt części: wydruk z perforacją
-	ui._printout.add_theme_stylebox_override("panel", LabArt.printout_box())
-	ui._printout.add_child(LabArt.Perforation.new())
-	var pv = VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 3)
-	ui._printout.add_child(pv)
-	ui._printout_head = UiTheme.label("", 10, LabArt.printout()["ink"])
-	ui._printout_head.add_theme_font_override("font", UiTheme.note_font(NotePaletteRef.Note.PRINTOUT))
-	ui._printout_head.add_theme_constant_override("outline_size", 0)
-	pv.add_child(ui._printout_head)
-	ui._printout.set_meta("body", pv)
-	ui._printout.set_meta("lab", true)
-	ui._arms_side.add_child(ui._printout)
-	ui._lab_board = PanelContainer.new()                     # tablica PROJEKTY pod kaflami (od 1.7.460 — dawniej puste pół karty)
-	ui._lab_board.add_theme_stylebox_override("panel", UiTheme.paper_box())      # kartka dziennika (SERVICE_WORK_PLAN.md E4)
-	var lb = VBoxContainer.new()
-	lb.add_theme_constant_override("separation", 4)
-	ui._lab_board.add_child(lb)
-	ui._lab_board_cap = Widgets.Pen.typed("", 9)
-	lb.add_child(ui._lab_board_cap)
-	ui._lab_board_rows = VBoxContainer.new()
-	ui._lab_board_rows.add_theme_constant_override("separation", 3)
-	lb.add_child(ui._lab_board_rows)
-	ui._lab_board.custom_minimum_size.x = ui.COLS * ui.TILE_W
-	ui._lab_board.visible = false
-	left.add_child(ui._lab_board)
+func build_geodes(v: VBoxContainer) -> void:
+	geode_row = HBoxContainer.new()
+	geode_row.add_theme_constant_override("separation", 8)
+	geode_row.visible = false
+	v.add_child(geode_row)
+	geode_text = Widgets.Pen.hand("", 9, UiTheme.INK_PRICE)
+	geode_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	geode_row.add_child(geode_text)
+	geode_btn = Button.new()
+	geode_btn.name = "CrackGeode"
+	geode_btn.focus_mode = Control.FOCUS_NONE
+	geode_btn.add_theme_font_size_override("font_size", 9)
+	geode_btn.pressed.connect(crack_geode)
+	geode_row.add_child(geode_btn)
 
 ## Pracownia i tokarka: rysunek części (tokarka); pracownia (LAB_CLARITY_PLAN.md P1) — karta jak tokarka: linijka akt pod nazwą broni (D8),
-## wiersze części, droga na korku, słupki „teraz → po” (D4), geody tylko, gdy są. Słoje i wydruk zeszły z karty (D3 — słoje stoją w świecie).
-## Wołane z `_refresh_detail` po wypełnieniu karty.
+## droga na korku i geody tylko, gdy są. Kolejność kartki: `_build_detail` w bench_view.gd. Wołane z `_refresh_detail` po wypełnieniu karty.
 func _dress_lab_lathe(w: int, o: Dictionary) -> void:
-	var lab = ui._mode == "lab"
-	var lathe = ui._mode == "lathe"
+	var lab: bool = ui._mode == "lab"
+	var lathe: bool = ui._mode == "lathe"
 	var base: RefCounted = Weapons.base_def(w)
-	var key = String(base.key)
-	var part = not o.is_empty() and String(o.get("slot", "")) != "service" and String(o.get("id", "")) != ""
-	ui._arms_side.visible = false                            # L2 / P1: bez prawej kolumny (zlecenie, słoje i wydruk)
-	ui._lab_board.visible = lab and Scrap.geodes > 0
-	if lab:
-		_fill_lab_board()
+	var key := String(base.key)
+	var part: bool = not o.is_empty() and String(o.get("slot", "")) != "service" and String(o.get("id", "")) != ""
+	geode_row.visible = lab and Scrap.geodes > 0
+	if geode_row.visible:
+		geode_text.text = tr("GEODES  ·  %d") % Scrap.geodes
+		geode_btn.text = Actions.fmt(tr("[{menu_details}]  Crack one open"))
 	ui._cork.visible = lab and part
-	ui._dossier_head.visible = false                         # P12: akta w jednej linijce (`_redacted`)
 	ui._redacted.visible = lab
-	ui._legacy_stage.visible = ui._mode not in ["service", "lathe", "lab"]
 	# S3.3: rysunek tylko przy części ze schematem (gotowym, na tokarce albo już wykonanej); bez schematu był bladym zarysem na ok. 110 px,
 	# a co zrobić, mówią wiersz części i droga PRÓBKI › BADANIE › SCHEMAT pod nim — karta przy 720p nie musi się przewijać
 	ui._blueprint.visible = lathe and part and _schematic_ready(String(o["id"]))
-	_lathe_layout(lathe)
-	if ui._d_stats.get_parent() != ui._arms_detail:
-		ui._d_stats.reparent(ui._arms_detail)
-	ui._arms_detail.move_child(ui._d_stats, ui._d_panel.get_index() + 1)
-	if not (lab or lathe):
-		return
 	if lab:
 		(ui._redacted as LabArt.Redacted).text = tr(String(LAB_FILES[key])) if LAB_FILES.has(key) else (tr("File %s · recovered from █ — do not point at █.") % String(base.name))
 		ui._redacted.queue_redraw()
-	else:
+	elif lathe:
 		_dress_lathe(w, o, key, part)
-
-## Kolejność karty zlecenia tokarki (LATHE_CLARITY_PLAN.md L2): nazwa broni, wiersze części, rysunek wybranej, droga i zdanie, „teraz → po”,
-## opis, przycisk. Pracownia (LAB_CLARITY_PLAN.md P1): nazwa broni, linijka akt, wiersze części, droga na korku, zdanie, słupki, opis, geody.
-## Inne stanowiska — kolejność karty ławy (akta i rysunek nad nazwą, wiersze części nad opisem).
-func _lathe_layout(on: bool) -> void:
-	var d: VBoxContainer = ui._arms_detail
-	if ui._d_tiers.get_parent() != d:
-		ui._d_tiers.reparent(d)
-	if ui._lab_board.get_parent() != d:
-		ui._lab_board.reparent(d)
-		ui._lab_board.custom_minimum_size.x = 0.0
-		ui._lab_board.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	if ui._mode == "lab":
-		d.move_child(ui._redacted, ui._d_title.get_index() + 1)
-		d.move_child(ui._d_tiers, ui._redacted.get_index() + 1)
-		d.move_child(ui._cork, ui._d_tiers.get_index() + 1)
-		d.move_child(ui._lab_board, d.get_child_count() - 1)
-	elif on:
-		d.move_child(ui._d_tiers, ui._d_title.get_index() + 1)
-		d.move_child(ui._blueprint, ui._d_tiers.get_index() + 1)
-	else:
-		d.move_child(ui._cork, ui._svc_head.get_index() + 1)
-		d.move_child(ui._dossier_head, ui._cork.get_index() + 1)
-		d.move_child(ui._redacted, ui._dossier_head.get_index() + 1)
-		d.move_child(ui._blueprint, ui._redacted.get_index() + 1)
-		d.move_child(ui._d_tiers, ui._d_text.get_index())
-
-## Geody z żyły (DIG_LOOT_PLAN.md K4) w karcie pracowni — jeden wiersz z przyciskiem, tylko gdy są (LAB_CLARITY_PLAN.md P1; dawniej tablica
-## PROJEKTY z miejscami badań i planem na każdą broń — stan badań stoi w nagłówku karty i w wierszach części, P10).
-func _fill_lab_board() -> void:
-	ui._lab_board_cap.visible = false
-	ui._clear_children(ui._lab_board_rows)
-	if Scrap.geodes <= 0:
-		return
-	var gr = HBoxContainer.new()
-	gr.add_theme_constant_override("separation", 8)
-	var gl = Widgets.Pen.hand(tr("GEODES  ·  %d") % Scrap.geodes, 9, UiTheme.INK_PRICE)
-	gl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gr.add_child(gl)
-	var gb = Button.new()
-	gb.name = "CrackGeode"
-	gb.focus_mode = Control.FOCUS_NONE
-	gb.text = Actions.fmt(tr("[{menu_details}]  Crack one open"))
-	gb.add_theme_font_size_override("font_size", 9)
-	gb.pressed.connect(crack_geode)
-	gr.add_child(gb)
-	ui._lab_board_rows.add_child(gr)
 
 ## Otwarcie jednej geody (serwer losuje; wynik — `Scrap.geode_opened` → workshop_ui `_on_geode_opened`).
 func crack_geode() -> void:

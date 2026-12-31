@@ -414,16 +414,14 @@ ciemne szyny wolframowe po bokach rury z obejmami; maczeta — krótka rękojeś
 `muzzle` (nasadka wylotowa); krótki tubus WRATH-4 skraca przód o 130 mm (wylot 640 mm), a potrójna salwa FALCON-6 to trzy prowadnice w obejmie
 zamiast nasadki (wylot +32 mm). Test `--weapontest` sprawdza, że każdy zastępowany podzespół istnieje w modelu bazowym.
 
-## 19. Ława rusznikarska w 3D, etap 2c (1.7.323)
+## 19. Broń na ławie rusznikarskiej (etap 2c, od 1.7.323)
 
-Szczegóły broni w zakładce ARMS warsztatu pokazują zamiast płaskiej ikony broń w małej scenie 3D (`gun_stage.gd`): ciepła lampa nad ławą,
-chłodna kontra, broń leży bokiem i lekko się kołysze, przeciągnięcie myszą obraca ją (po 2 s wraca bokiem). Na ławie leży broń z częścią spod
-kursora listy — ta sama, której statystyki panel porównuje z obecnymi — złożona przez `GunModel.build`, czyli dokładnie tak, jak wygląda potem
-w dłoniach postaci. Część pod kursorem świeci (poświata krawędzi) i wysuwa się ze swojego gniazda w stronę, w którą się ją zdejmuje: magazynek
-w dół, lufa i tłumik do przodu, kolba do tyłu, celownik do góry. Na elemencie fabrycznym świecą fabryczne podzespoły, które części tego gniazda
-zastępują. Kadr liczy się z broni fabrycznej i każdej jej części z modelem (nic nie wychodzi poza ławę, kadr nie skacze przy zmianie części), scena
-renderuje się w pikselach ekranu.
-Broń zablokowana leży w półmroku z czerwoną kontrą. Dev: `--shotws --shotwssel=N --shotwsopt=N` (kafel broni i opcja części).
+Karta ARMS nie rysuje broni sama: wybrana na karcie leży w imadle na ławie w świecie (od 1.7.753, `BENCH_WORLD_PLAN.md`; wcześniejszy podgląd 3D
+na karcie usunięty). Składa ją `GunModel.build`, czyli dokładnie tak, jak wygląda potem w dłoniach postaci. Część wybrana na karcie leży na filcu
+przed imadłem, a obecna wysuwa się ze swojego gniazda w stronę, w którą się ją zdejmuje (`mount_job.gd` `PULL_DIR`): magazynek w dół, lufa i tłumik
+do przodu, kolba do tyłu, celownik do góry. Wybrane gniazdo świeci poświatą krawędzi (`gun_shape.gd` `GLOW_SHADER`), a gniazdo bez części —
+fabrycznymi podzespołami, które ona zastępuje. Kadr liczy się z broni fabrycznej i każdej jej części z modelem (`GunShape.stable_bounds`), więc nic
+nie wychodzi poza pas obok karty i kadr nie skacze przy zmianie części. Dev: `--shotws --shotwssel=N --shotwsopt=N` (broń i opcja części).
 
 ## 20. Podrzut i oparcie, etap 3a (1.7.324)
 
@@ -547,7 +545,7 @@ pokazuje warsztat (szczegóły broni), stopień — oględziny [H]. Kod: `weapon
 |---|---|---|
 | **Zabójstwa** | każde zabójstwo żywego celu z danej broni trafia do historii gracza (`Profile.history`: klucz broni → zabójstwa, elity, bossowie); oględziny [H] i warsztat pokazują „KILLS” | `profile.gd` (`add_kill`, `kills`) |
 | **Nacięcia** | za każdą elitę (Kapłan, Rzeźnik, Żerca) i bossa — rysa nożem na kolbie (pistolet: z tyłu zamka), najwyżej 12; za bossa głęboka (×1,6). Serwer rozpoznaje rangę zabitego (`Combat.apply`: `rank` 1 elita, 2 boss) i dokleja ją do potwierdzenia trafienia — przy randze przez sieć niezawodnie. Toast „A notch on the M-83” | `combat.gd`, `arsenal.gd` (`weapon_hit(kind, weapon, rank)`), `weapon_controller.gd` |
-| **Na modelu** | `GunModel.build(…, notches, deep)`: rysy po obu bokach od tyłu broni, każda na prawdziwej powierzchni — promienie z boku w siatkę trójkątów modelu (górna krawędź kolby, potem bok na wysokości środka rysy). Widać je w dłoniach postaci (u wszystkich graczy — `player.notches`, replikowane), na ławie w warsztacie i w oględzinach | `gun_model.gd` (`add_notches`), `char3d.gd`, `gun_stage.gd`, `weapon_inspect.gd` |
+| **Na modelu** | `GunModel.build(…, notches, deep)`: rysy po obu bokach od tyłu broni, każda na prawdziwej powierzchni — promienie z boku w siatkę trójkątów modelu (górna krawędź kolby, potem bok na wysokości środka rysy). Widać je w dłoniach postaci (u wszystkich graczy — `player.notches`, replikowane) i w oględzinach | `gun_model.gd` (`add_notches`), `char3d.gd`, `weapon_inspect.gd` |
 
 Dev: `--shotnotch=N` (każda broń z N nacięciami, w tym jednym głębokim, i 120 zabójstwami; profil bez zapisu). Nie zrobione z §7.4: zużycie
 widoczne na broni (przetarta oksyda) i własna nazwa broni.
@@ -588,7 +586,7 @@ panel KONSERWACJA (`workshop_ui.open("service")`). Czyszczenie przeniesione tu z
 | **Lufa** | `WEAR_BARREL` 0,02 % na strzał × `wear` × ustawienie, ×3 przy gorącej lufie; M-83 ok. 5 % na misję. Zużyta rozrzuca: stożek (bazowy + dodatkowy) × (1 + 0,6·z²) — przy 50 % ×1,15, przy 100 % ×1,6 (`BARREL_SPREAD`). Tylko właściciel, tylko przy niezawodności ≠ OFF | `weapon_controller.gd` (`_wear_shot`, `spread_extra`, `barrel_wear_of`) |
 | **Sprężyny** | `WEAR_SPRINGS` 0,025 % na strzał × `wear` × ustawienie. Zmęczone ograniczają czyszczenie: stan najwyżej 100 − 0,5 × zużycie (`Profile.clean_cap`; 60 % zużycia → 70 %, próg zacięć) — także zestaw do czyszczenia w misji | `profile.gd` (`worn`, `part_wear`, `wear_part`, `clean_cap`) |
 | **Wymiana** | lufa 40, sprężyny 20 złomu drużyny (`Scrap.SERVICE_COST`); serwer pobiera złom (`request_service`, odrzuca broń bez naboi i nieznaną część), zużycie zeruje profil gracza (`Profile.replace_part`). Od 1.7.412 dopiero od 40 % zużycia (`Profile.SERVICE_DUE`; kreska na pasku, niżej wiersz bez ceny „od 40%”), od 70 % cena w kolorze kosztu (`SERVICE_URGENT`); próg sprawdza `Scrap.request_service` u gracza, bo serwer nie zna cudzego profilu (powód „early”) | `scrap.gd`, `workshop_ui.gd` |
-| **Ława 3D** | brud i nagar wg stanu (nakładka `DIRT_SHADER`, plamy z szumu w układzie modelu), w trakcie czyszczenia broń rozkłada się na podzespoły (`set_strip`, kierunek od środka broni) i brud z niej schodzi; na wierszu lufy świeci lufa. Od 1.7.412 rozłożona broń ma własny kadr (`_strip_box` z bieżącymi częściami, `_sway_fit` dla kamery perspektywicznej, najwyżej skala złożonej) i przestaje się kołysać, więc żaden podzespół nie wychodzi poza podgląd; test w `--workshoptest` | `gun_stage.gd` |
+| **Stół konserwacji** | brud i nagar wg stanu (nakładka `CleanJob.DIRT_SHADER`, plamy z szumu w układzie modelu) na broni leżącej na płótnie w świecie; w trakcie czyszczenia rozkłada się na podzespoły i brud z nich schodzi, u pracującego gracza w pełnym rozłożeniu na części (`STRIP_VIEW_PLAN.md`); test w `--workshoptest` | `clean_job.gd`, `clean_table.gd`, `strip_view.gd` |
 
 **Karta stołu (od 1.7.413):** na górze jedno zalecenie (`workshop_ui._service_advice`: zmęczone sprężyny poniżej progu zacięć → stan < 70 % → lufa ≥ 70 % → sprężyny / lufa od progu → brud → „Sprawna”), kursor od razu na zalecanym wierszu (`_first_part_opt`), przycisk wymiany podaje skutek („rozrzut +34% → +0%”, „czyszczenie do 67% → 100%”), poniżej progu jest wygaszony; pod kaflami lista „DO ZROBIENIA” dla całego ekwipunku (`_refresh_service_todo`), na kafelku ikonki lufy i sprężyn do wymiany (`ServiceMarks`: złoto — od progu, czerwień — pilne); czas czyszczenia już tylko w wierszu i na przycisku, opisy w dwóch zdaniach. Test `_service_card` w `--workshoptest`.
 
@@ -732,15 +730,15 @@ Regresje: `scripts/cabinet_test.gd` i `tools/test_cabinets.sh` (lokalne oraz dwa
 
 ### Prezentacja montażu na ławie od 1.7.385
 
-ARMS używa `gunsmith_panel.gd`: stojak noszonej broni / pełna lista, model na macie 3D, kotwice gniazd z istniejących mesh i metadanych `hides`, taca wybranej części oraz karta konfiguracji. Wszystkie 12 broni korzysta z `Parts.slots_of`; gniazdo bez części z `hides` wskazuje typowy fabryczny podzespół (`GunStage.SLOT_COMPS`: magazynek, czółenko, ostrze…), a bez niego punkt na bryle w miejscu gniazda (`SLOT_ALONG`: lufa na osi przewodu, kolba z tyłu) — od 1.7.386 każde gniazdo ma własny znacznik i klik w niego wybiera to gniazdo. Broń biała ma na karcie „Tempo ciosów” (Swing rate) i „Reach” zamiast „Range”, a gniazdo kolby nazywa się „Rękojeść”. Nie powstaje drugi system części ani cen.
+ARMS używa `gunsmith_panel.gd`: stojak noszonej broni / pełna lista, etykiety gniazd nad bronią w imadle z istniejących mesh i metadanych `hides`, wiersze części gniazda oraz karta konfiguracji. Wszystkie 12 broni korzysta z `Parts.slots_of`; gniazdo bez części z `hides` wskazuje typowy fabryczny podzespół (`MountJob.SLOT_COMPS`: magazynek, czółenko, ostrze…), a bez niego punkt na bryle w miejscu gniazda (`GunShape.SLOT_ALONG`: lufa na osi przewodu, kolba z tyłu) — od 1.7.386 każde gniazdo ma własny znacznik i klik w niego wybiera to gniazdo. Broń biała ma na karcie „Tempo ciosów” (Swing rate) i „Reach” zamiast „Range”, a gniazdo kolby nazywa się „Rękojeść”. Nie powstaje drugi system części ani cen.
 
 `WorkshopUI._inspect` ustawia neutralny wybór; fabryczny element jest osobną operacją. `_refresh_detail` porównuje bieżący montaż i kopię z wybranym wariantem / całym zestawem przy zachowaniu rodzaju naboju. Cztery główne różnice mają podpisy korzyści i kompromisów; pełne parametry obejmują także masę zestawu. Karta opisuje konfigurację, a nie dynamiczny wynik strzału z ruchem, zużyciem, temperaturą i wprawą.
 
-`_pending_part` przechowuje konfigurację sprzed żądania, broń, sesję panelu i rewizję wyboru. `Scrap._part_done` nadal montuje zakup przed `part_result`; `_on_part_result` uruchamia efekt tylko dla zgodnej sesji i wyboru. `_present_committed` obsługuje także lokalny montaż i zestawy. `GunStage.animate_mount` jedynie pokazuje zdjęcie / osadzenie części przez 0,8 s i odtwarza istniejące dźwięki. Żadnego zapisu, kosztu ani rozliczenia magazynka po końcu animacji. Zamknięcie, ukrycie strony, zmiana wyboru i utrata połączenia sprzątają stan prezentacji; przyjęty zakup pozostaje w prawdziwym profilu.
+`_pending_part` przechowuje konfigurację sprzed żądania, broń, sesję panelu i rewizję wyboru. `Scrap._part_done` nadal montuje zakup przed `part_result`; `_on_part_result` uruchamia efekt tylko dla zgodnej sesji i wyboru. `_present_committed` obsługuje także lokalny montaż i zestawy. Prezentacja na ławie w świecie (`mount_job.gd`, `mount_table.gd`) jedynie pokazuje zdjęcie i osadzenie części i odtwarza dźwięki. Żadnego zapisu, kosztu ani rozliczenia magazynka po końcu animacji. Zamknięcie, ukrycie strony, zmiana wyboru i utrata połączenia sprzątają stan prezentacji; przyjęty zakup pozostaje w prawdziwym profilu.
 
-Obwiednia kadru obejmuje części na ramie i wszystkie pary lufa + wylot, ponieważ wylot przesuwa się wraz z lufą. Podświetlenie nie przebudowuje modelu. Przeciągnięcie ma próg oddzielający obrót od kliknięcia powierzchni. Ograniczony ruch usuwa kołysanie, wysuwanie i animację montażu, a ukryta scena ma `UPDATE_DISABLED`. Osobne tryby konserwacji, pracowni, tokarki i zaopatrzenia nie zmieniają ekonomii ani swojego podziału.
+Obwiednia kadru obejmuje części na ramie i wszystkie pary lufa + wylot, ponieważ wylot przesuwa się wraz z lufą. Podświetlenie nie przebudowuje modelu. „Ogranicz efekty” wyłącza animację montażu: broń w imadle ma nową część od razu. Osobne tryby konserwacji, pracowni, tokarki i zaopatrzenia nie zmieniają ekonomii ani swojego podziału.
 
-Pełna karta uzupełnia wspólne parametry o pola faktycznie modyfikowane przez części danej broni, m.in. błysk, działanie pocisku, naprowadzanie i efekty broni białej. Długości w pikselach symulacji przelicza przez 16 px/m; współczynnik hałasu pozostaje współczynnikiem. V / Back przełącza kartę, PageUp / PageDown lub oś pionowa prawego drążka ją przewija. Przy obrocie model jest unoszony nad matę, aby lufa i kolba nie wchodziły w blat.
+Pełna karta uzupełnia wspólne parametry o pola faktycznie modyfikowane przez części danej broni, m.in. błysk, działanie pocisku, naprowadzanie i efekty broni białej. Długości w pikselach symulacji przelicza przez 16 px/m; współczynnik hałasu pozostaje współczynnikiem. V / Back przełącza kartę, PageUp / PageDown lub oś pionowa prawego drążka ją przewija.
 
 ## 38. Maczeta jako narzędzie (1.7.814, `GATE0_PLAN.md` E2)
 

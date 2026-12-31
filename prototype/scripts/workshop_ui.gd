@@ -12,13 +12,11 @@ const Parts := preload("res://scripts/parts.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const UpgradeGuide := preload("res://scripts/stations/upgrade_guide.gd")
-const ItemIcon := preload("res://scripts/item_icon.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunShape := preload("res://scripts/gun_shape.gd")
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 const Look := preload("res://scripts/look.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
-const VuMeter := preload("res://scripts/vu_meter.gd")
 const SupplyView := preload("res://scripts/stations/supply_view.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
 const LabView := preload("res://scripts/stations/lab_view.gd")
@@ -37,8 +35,6 @@ const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const GOLD := Color(0.95, 0.8, 0.4)
 const COLS := 2
-const TILE_W := 150.0
-const TILE_H := 46.0
 const DETAIL_W := 270.0
 ## Dodatkowe pola zmieniane przez części, poza podstawową kartą. Jednostki symulacji: 16 px = 1 m.
 const PART_METRICS := {
@@ -91,31 +87,21 @@ var _guide: Control                   ## E7 (UPGRADES_CLARITY_PLAN.md P7): karta
 var fonts_raised := 0                ## STATION_UX_PLAN.md S0: ile rozmiarów fontu podniósł filtr od otwarcia (test wypisuje — nowe karty nie z 8 pt)
 var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, montaż, zamówienie, czyszczenie, perk, wygląd); -1 — jeszcze żadnej
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
-const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
-const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
-const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed skalą): ta sama dla każdej broni, treść się w niej mieści
+const CARD_MAX_W := 0.4                ## R1.4: karta stoi z boku i zajmuje najwyżej tyle szerokości ekranu — w szerszym pasie obok widać stół
+const BENCH_CARD_W := 570.0            ## szerokość karty (przed skalą): ta sama na każdym stanowisku, stronie i dla każdej broni
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 var _title: Label
 var _sup_sel := 0
 var _arms_body: HBoxContainer
 var _sup_body: HBoxContainer
-var _sup_tiles: Array = []            ## kafle zaopatrzenia (SupplyTile) — kolejność = _supply_kinds()
-var _sup_grid: GridContainer          ## ława: siatka narzędzi
-var _sup_left: VBoxContainer          ## lewa kolumna zaopatrzenia (siatka / regał / skrzynia)
-var _shelves: VBoxContainer           ## prasa: regał, półka na kaliber
-var _notch: Control                   ## prasa: ząbek etykiety partii pod wybranym pudełkiem
-var _crate: PanelContainer            ## stół pirotechniczny: skrzynia z przegrodami
-var _crate_grid: GridContainer
-var _lid: PanelContainer              ## ramka karty zaopatrzenia (wieko skrzyni przy pirotechnice)
-var _sup_paper: PanelContainer
-var _s_main: VBoxContainer            ## karta zaopatrzenia: kolumna główna
-var _s_side: VBoxContainer            ## karta zaopatrzenia: druga kolumna (prasa — porównanie i hałas)
+var _sup_tiles: Array = []            ## ława: zakładki przedmiotów w kolejności `_supply_kinds()`; null — rodzaj z prasy albo pirotechniki
+var _sup_left: VBoxContainer          ## ława: kolumna zakładek przedmiotów
+var _sup_paper: PanelContainer        ## kartka przedmiotu (prasa i pirotechnika — pod zakładkami kalibrów albo grup)
+var _s_main: VBoxContainer            ## treść kartki przedmiotu
 var _s_blast: Control                 ## pirotechnika: schemat działania w skali
-var _s_icon: ItemIcon
 var _s_title: Label
-var _s_tag: Label
 var _s_text: Label
-var _sup_note: Label                  ## podpowiedź pod siatką zaopatrzenia ławy: gdzie kupić granaty, miny i amunicję
+var _sup_note: Label                  ## podpowiedź pod zakładkami zaopatrzenia ławy: gdzie kupić granaty, miny i amunicję
 var _s_fuse: VBoxContainer            ## stół pirotechniczny: przełącznik krótki / średni / długi zapalnik (ustawienie drużyny)
 var _s_cmp: VBoxContainer             ## prasa: porównanie naboju z nabojem zwykłym
 var _page_btns: Array[Button] = []
@@ -168,33 +154,21 @@ var _mount_msg: Array = []            ## [tekst, kolor] komunikatu montażu — 
 var _prev_mouse := Input.MOUSE_MODE_VISIBLE
 var _card: PanelContainer
 var _wallet: Label
-var _tiles: Array = []
 var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole konserwacji formularz na podkładce)
 var _jobs := {}                       ## stół konserwacji: wiersze czynności „clean” / „barrel” / „springs” / „sharpen” (Widgets.JobRow, K3)
-var _arms_col: VBoxContainer          ## kolumna karty broni: zakładki teczki (konserwacja) i kartka
 var _svc_tabs: HFlowContainer         ## stół konserwacji: zakładki teczki — bronie (W / S)
 var _svc_head: Widgets.FormHead       ## nagłówek druku karty (konserwacja, pracownia)
 var _svc_old := {}                    ## stół konserwacji: klucz broni → stan sprzed czyszczenia (przekreślony wpis), do zamknięcia karty
-var _arms_left: VBoxContainer         ## lewa kolumna zakładki broni (kafle, kartka, rulony schematów, szlifierka)
-var _arms_side: VBoxContainer         ## prawa kolumna pracowni / tokarki (słoje i odczyt / zlecenie)
-var _arms_detail: VBoxContainer       ## zawartość karty broni (kolejność: akta, scena, tytuł…)
+var _arms_detail: VBoxContainer       ## zawartość karty broni (nagłówek druku, tytuł, akta, paski, droga części, opis)
 var _cork: Control                    ## pracownia: tablica korkowa z łańcuchem kroków
-var _dossier_head: Label              ## pracownia: nagłówek akt Obiektu 86
 var _redacted: Control                ## pracownia: linia akt z zaczernieniami
-var _lab_board: PanelContainer        ## pracownia: tablica PROJEKTY pod kaflami (miejsca badań, schematy, co zostało na każdą broń)
-var _lab_board_cap: Label
-var _lab_board_rows: VBoxContainer
 var _lab_tall := 0.0                  ## pracownia i konserwacja: największa wysokość treści od otwarcia panelu (karta nie skacze przy zmianie broni)
 var _grind := false                   ## tokarka: zakładka SZLIFIERKA (LATHE_CLARITY_PLAN.md D1) — ostrze broni białej, kamera na szlifierce
-var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (PRINTOUT)
-var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
 var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszczenie przerywa
 var _trig_down := {}                  ## STATION_UX_PLAN.md S1 (D6a): stan spustów pada (Actions.menu_trigger) — jedno pociągnięcie, jedno naciśnięcie
 var _perk_paper: PanelContainer       ## szafka: kartka KSIĄŻECZKI WOJSKOWEJ (zakładka PERKI, LOCKER_CLARITY_PLAN.md K1)
-var _d_stage: Control                 ## ława 3D: wybrana broń z częściami, część spod kursora świeci i wysuwa się z gniazda (gun_stage.gd)
 var _d_title: Label
-var _d_tag: Label
 var _d_panel: VBoxContainer           ## karta stanowiska: konserwacja — paski stanu i zużycia, pracownia / tokarka — droga części
 var _d_stats: GridContainer
 var _d_tiers: VBoxContainer
@@ -206,16 +180,12 @@ var _plate: StationKit.StationPlate   ## tabliczka znamionowa stanowiska w nagł
 var _drum_plate: StationKit.ScrapPlate  ## blacha licznika złomu (tylko na podkładce)
 var _drum: StationKit.DrumCounter     ## licznik złomu z bębnami (`_wallet` zostaje jako ukryta etykieta z kwotą)
 var _papers: Array = []               ## karty papierowe (PanelContainer) — pieczątka trafia na widoczną
-var _s_vu: HBoxContainer              ## karta zaopatrzenia: VU-metr hałasu z podpisem (§5a)
-var _s_vu_meter: VuMeter
-var _s_vu_text: Label
 var _knock_prev := 0.0                ## d7: poprzednia wartość knock_flash (zbocze = stuknięcie)
 var _knock_label: Label               ## napis dźwięku z kierunkiem (nakładka poza układem karty)
 var _msg_t := 0.0
 var _bank_shown := -1                 ## kwota w portfelu na ekranie (odlicza do Scrap.bank po zakupie)
 var _wallet_tween: Tween
 var _workbench: GunsmithPanel
-var _legacy_stage: GunStage
 var _shade: Widgets.StationScrim              ## tło pod kartą: winieta z wolnym pasem na stół albo pełna zasłona (R1.3)
 ## I2: przenikanie karty ławy ARMS pod koniec najazdu kamery na filc — od tej części StationShot.TIME karta zaczyna wchodzić
 const REVEAL_FROM := 0.6
@@ -251,13 +221,13 @@ var _v_fx = CardFx.new(self)          # efekty karty: portfel, udana operacja, p
 func _ready() -> void:
 	add_to_group("workshop_ui")
 	add_to_group("stick_menu")
-	add_to_group("gun_cards")
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shade = Widgets.StationScrim.new()
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_shade)
 	_card = PanelContainer.new()
+	_card.custom_minimum_size.x = BENCH_CARD_W
 	_card.add_theme_stylebox_override("panel", UiTheme.station_box())
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_card.draw.connect(func() -> void:
@@ -316,19 +286,14 @@ func _ready() -> void:
 	_perk_body.visible = false
 	_look_body = _build_look()
 	root.add_child(_scroll_body(_look_body))
-	# STATION_UX_PLAN.md S0 (U7): szafka w szerokości kart z boku (BENCH_CARD_W), nie siatki kafli — dawniej 644 zamiast 570
-	for b: Control in [_perk_body, _look_body]:
-		(b.get_parent() as Control).custom_minimum_size.x = 0.0
 	_look_body.get_parent().visible = false
 	_look_body.visible = false
 	_dev_body = _v_dev.build()
 	root.add_child(_scroll_body(_dev_body))
-	(_dev_body.get_parent() as Control).custom_minimum_size.x = 0.0     # teczka w szerokości karty ARMS (BENCH_CARD_W), nie siatki kafli
 	_dev_body.get_parent().visible = false
 	_dev_body.visible = false
 	_build_arms(root, body)
-	# Główna akcja zawsze pod ręką; przewija się treść, nie przycisk zakupu/montażu/odbioru.
-	_action.reparent(root)                                   # SUPPLY_CLARITY_PLAN.md Z3: ten sam pasek akcji dla ARMS i zaopatrzenia
+	# Główna akcja zawsze pod ręką: przewija się treść, a przycisk zakupu / montażu / odbioru stoi pod nią (`_action` buduje `_build_arms`)
 	for extra in [_p_action, _l_action]:
 		extra.reparent(root)
 		extra.visible = false
@@ -345,7 +310,7 @@ func _ready() -> void:
 	_hint.fit_content = true
 	_hint.scroll_active = false
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.custom_minimum_size.x = 606
+	_hint.custom_minimum_size.x = 460                       # taśma zawija się w szerokości karty
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.add_theme_font_size_override("normal_font_size", 8)
 	_hint.add_theme_color_override("default_color", UiTheme.TEXT.darkened(0.08))
@@ -384,6 +349,7 @@ func _ready() -> void:
 	_world_tag.rotation_degrees = -2.0
 	_world_tag.visible = false
 	_world_slots.add_child(_world_tag)
+	_workbench.bind_world(_world_slots, _world_anchor)
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
@@ -409,22 +375,14 @@ func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
 	_v_bench._build_arms(root, body)
 func _build_supplies() -> HBoxContainer:
 	return _v_supply._build_supplies()
-func _make_shelf(cal: String) -> Control:
-	return _v_supply._make_shelf(cal)
 func _arrange_supplies() -> void:
 	_v_supply._arrange_supplies()
-func _make_supply_tile(kd: String, idx: int) -> Widgets.SupplyTile:
-	return _v_supply._make_supply_tile(kd, idx)
 func _build_supply_detail() -> Control:
 	return _v_supply._build_supply_detail()
 func _is_press_kind(k: String) -> bool:
 	return _v_supply._is_press_kind(k)
 func _is_pyro_kind(k: String) -> bool:
 	return _v_supply._is_pyro_kind(k)
-func _make_box_tile(kd: String, idx: int) -> Widgets.SupplyTile:
-	return _v_supply._make_box_tile(kd, idx)
-func _make_bay_tile(kd: String, idx: int) -> Widgets.SupplyTile:
-	return _v_supply._make_bay_tile(kd, idx)
 func _look_code(i: int) -> int:
 	return _v_locker._look_code(i)
 func _build_look() -> HBoxContainer:
@@ -470,8 +428,6 @@ func _on_order_result(kind: String, ok: bool, reason: String) -> void:
 	_v_supply._on_order_result(kind, ok, reason)
 func _on_supply_result(kind: String, ok: bool, reason: String) -> void:
 	_v_supply._on_supply_result(kind, ok, reason)
-func _fill_noise(k: String) -> void:
-	_v_supply._fill_noise(k)
 func _fill_blast(k: String) -> void:
 	_v_supply._fill_blast(k)
 func _step_fuse(d: int) -> void:
@@ -548,7 +504,7 @@ func soften(node: CanvasItem) -> void:
 
 ## Treść bieżącej strony karty (to, co podmienia [TAB]): ława ARMS — kolumna broni obok stojaka, pozostałe — przewijany korpus strony.
 func _page_content() -> CanvasItem:
-	if _page == 0 and _mode == "bench" and _workbench.world:
+	if _page == 0 and _mode == "bench":
 		return _workbench._middle
 	var body: Control = [_arms_body, _sup_body, _perk_body, _look_body, _dev_body][clampi(_page, 0, 4)]
 	return body.get_parent() as CanvasItem
@@ -617,7 +573,7 @@ func _set_grind(g: bool) -> void:
 ## Długie porównania i kolejki pozostają dostępne także w bazowej rozdzielczości 640×360.
 func _scroll_body(body: Control) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(TILE_W * COLS + DETAIL_W + 50.0, 250.0)        # +14: marginesy papierowej karty
+	scroll.custom_minimum_size.y = 250.0
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
@@ -625,20 +581,10 @@ func _scroll_body(body: Control) -> ScrollContainer:
 
 # ---------------------------------------------------------------- zakładka ARMS (stations/bench_view.gd)
 
-func _make_tile(w: int, idx: int) -> Widgets.Tile:
-	return _v_bench._make_tile(w, idx)
-func _dress_tile(t: Widgets.CardTile, icon: Control, title: String) -> void:
-	_v_bench._dress_tile(t, icon, title)
-func _add_price(t: Widgets.CardTile) -> void:
-	_v_bench._add_price(t)
-func _add_bar(t: Widgets.CardTile, bar: Control) -> void:
-	_v_bench._add_bar(t, bar)
 func _build_detail() -> Control:
 	return _v_bench._build_detail()
 func _options(w: int) -> Array:
 	return _v_bench._options(w)
-func _queue_summary(skip_batches := false) -> String:
-	return _v_bench._queue_summary(skip_batches)
 func _slot_label(key: String, slot: String) -> String:
 	return _v_bench._slot_label(key, slot)
 func _comparison_rows(d: RefCounted) -> Array:
@@ -779,10 +725,10 @@ func focus_band() -> Vector2:
 func work_mode() -> bool:
 	return _open and ((_mode in ["service", "lathe"] and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0) or _strip_on)   # L4: ostrzenie przy tarczy
 
-## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
-## „Animacje” karty ARMS); inaczej cięcie (B4): broń w imadle od razu z nową częścią.
+## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), bez „Ogranicz efekty”;
+## inaczej cięcie (B4): broń w imadle od razu z nową częścią.
 func world_mount_ok(w: int) -> bool:
-	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) \
+	return Settings.fx_mult() > 0.0 and _station != null and is_instance_valid(_station) \
 		and (_station.get("shot") as Dictionary).has("work") and Weapons.is_valid(w) \
 		and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) and _local_player() != null
 
@@ -891,12 +837,6 @@ func _card_right() -> bool:
 func _on_left_range() -> void:
 	close()
 
-## Zmiana mapy (view3d.gd `_release_guns`): zamknięta karta nie trzyma ostatnio oglądanej broni.
-func drop_guns() -> void:
-	if not _open:
-		_workbench.stage.clear()
-		_legacy_stage.clear()
-
 func close() -> void:
 	if not _open:
 		return
@@ -920,8 +860,6 @@ func close() -> void:
 	_insp_k = 0.0
 	if _insp_gun != null and is_instance_valid(_insp_gun):
 		_insp_gun.transform = _insp_base                        # B3: broń wraca do imadła od razu
-	_workbench.stage.set_rendering(false)
-	_legacy_stage.set_rendering(false)
 	_stop_clean()
 	_open = false
 	visible = false
@@ -950,21 +888,13 @@ func _process(delta: float) -> void:
 	# Ława 3D ma stałą skalę ×1,4; pozostałe stanowiska dostają tyle samo, ile zmieści szerokość ekranu (dawniej ×1 — drobny tekst
 	# w ~46% szerokości ekranu). Wysokość przewijanej treści liczona już w jednostkach skali, żeby karta nie wyszła poza ekran.
 	var immersive := _mode == "bench" and _page == 0
-	# R1.4: przy stanowisku z ujęciem na stół karta stoi z boku (CARD_MAX_W szerokości ekranu), a w wolnym pasie kamera świata
-	# pokazuje stół (view3d.gd); od B1 (BENCH_WORLD_PLAN.md) także ława ARMS — broń w imadle zamiast podglądu. Skala nie schodzi poniżej ×1
-	# (tekst ≥ 12 px, UI_PLAN.md).
+	# R1.4: przy stanowisku z ujęciem na stół karta stoi z boku (CARD_MAX_W szerokości ekranu), a w wolnym pasie kamera świata pokazuje stół
+	# (view3d.gd): broń w imadle ławy, na płótnie konserwacji, tokarkę, prasę, pracownię, stół pirotechniczny albo otwartą szafkę.
+	# Skala nie schodzi poniżej ×1 (tekst ≥ 12 px, UI_PLAN.md).
 	var aside := _station != null and _station.has_method("focus_frame")
-	# SERVICE_CLARITY_PLAN.md K1: stół konserwacji jak ława — karta z boku tej samej szerokości, broń na płótnie w szerszym pasie obok
-	# SUPPLY_CLARITY_PLAN.md Z1: zakładka ZAOPATRZENIE ławy też — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
+	var fit_w := size.x * CARD_MAX_W if aside else size.x - 48.0
+	# SUPPLY_CLARITY_PLAN.md Z1: ZAOPATRZENIE ławy — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
 	var sup_side := _mode == "bench" and _page == 1
-	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
-	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty; PRESS_CLARITY_PLAN.md P1: prasa tak samo
-	# PYRO_CLARITY_PLAN.md P1: stół pirotechniczny jak prasa
-	# LOCKER_CLARITY_PLAN.md K1: szafka też — otwarta szafka gracza w szerszym pasie obok karty
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro", "locker"] or _page == 4
-	var fit_w := size.x * (CARD_MAX_W_BENCH if side else CARD_MAX_W) if aside else size.x - 48.0
-	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
-	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body, _dev_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
@@ -994,7 +924,7 @@ func _process(delta: float) -> void:
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
 	var bench_h := clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0)
-	_workbench.custom_minimum_size = Vector2(440.0, bench_h) if _workbench.world else Vector2(clampf(size.x / card_scale - 34.0, 606.0, 1050.0), bench_h)
+	_workbench.custom_minimum_size = Vector2(440.0, bench_h)
 	_card.scale = Vector2.ONE * card_scale
 	# Kontener sam się nie kurczy: po wyższej stronie (zaopatrzenie, inne stanowisko) karta ławy ×1,4 wychodziła poza ekran.
 	if not _card.size.is_equal_approx(_card.get_combined_minimum_size()):
@@ -1028,11 +958,11 @@ func _process(delta: float) -> void:
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
 	# I2: na ławie ARMS najpierw widać najazd kamery na prawdziwy filc ławy (z bronią gracza w imadle, I1), karta wchodzi pod koniec
-	_reveal_t += minf(delta, 1.0 / 30.0)              # przycięcie przy otwarciu (budowa podglądu) nie przeskakuje przejścia
+	_reveal_t += minf(delta, 1.0 / 30.0)              # przycięcie przy otwarciu (budowa karty) nie przeskakuje przejścia
 	var reveal := smoothstep(REVEAL_FROM, 1.0, _reveal_t / StationShot.TIME) if immersive and _reveal_cut else 1.0
 	_card.modulate.a = reveal
 	_shade.modulate.a = reveal * (1.0 - _slide)
-	_world_slots.visible = immersive and _workbench.world and not work_mode() and reveal > 0.98
+	_world_slots.visible = immersive and not work_mode() and reveal > 0.98
 	_world_inspect(delta, immersive and not work_mode())
 	var apart = _strip()                                       # broń wraca z rozłożenia do imadła — etykiety dopiero przy niej
 	_world_slots.visible = _world_slots.visible and _insp_k <= 0.0 and not (apart != null and apart.shown())
@@ -1305,14 +1235,12 @@ func _wear_ink(wear: float) -> Color:
 	return _v_service._wear_ink(wear)
 func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	_v_service._fill_service_panel(base, cur)
-func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
-	_v_lab._build_lab_lathe(left, body)
 func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	_v_lab._dress_lab_lathe(w, o)
 func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	_v_lab._dress_lathe(w, o, key, part)
-func _service_skin(on: bool) -> void:
-	_v_service._service_skin(on)
+func _service_skin() -> void:
+	_v_service._service_skin()
 func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 	_v_lab._fill_lab_chain(key, slot, id)
 
@@ -1443,16 +1371,9 @@ func _refresh_body() -> void:
 	var immersive := _mode == "bench" and _page == 0
 	_workbench.visible = immersive
 	_shade.visible = true                              # każde stanowisko przygasza scenę jak ława — uwaga na panelu
-	_d_stage = _workbench.stage if immersive else _legacy_stage
-	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
-	if immersive and not _workbench.world:
-		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	# S0: pracownia też — tabliczka, zakładki i złom w 11 pt nie mieszczą się w jednym wierszu karty BENCH_CARD_W
-	_header_rows((_mode == "bench" and _workbench.world) or _mode in ["lathe", "lab"])
-	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] or _page == 4 else 606.0
-	_workbench.stage.set_rendering(immersive and not _workbench.world)
+	_header_rows(_mode in ["bench", "lathe", "lab"])
 	_hint.text = StationKit.tape_text(_controls_hint())
 	if _card.get_meta(&"clipboard", not _clipboard()) != _clipboard():      # nowe tło przelicza całą kartę, także takie samo
 		_card.set_meta(&"clipboard", _clipboard())
@@ -1489,9 +1410,6 @@ func _refresh_body() -> void:
 	var arms := _arms_list()
 	if not arms.is_empty() and not arms.has(_sel):
 		_sel = _initial_selection()
-	if not immersive:                                        # ława ma własny stojak w `_workbench`
-		for i in _tiles.size():
-			(_tiles[i] as Widgets.Tile).visible = arms.has(i)
 	_refresh_detail(int(LIST[_sel]))
 
 func _refresh_supplies() -> void:
@@ -1508,7 +1426,7 @@ func _inspect() -> void:
 	var was := _opt
 	_opt = -1
 	_selection_revision += 1
-	if _workbench.world and _mode == "bench" and _page == 0:      # B3: oględziny w świecie — [C] wyjmuje broń z imadła i odkłada
+	if _mode == "bench" and _page == 0:                           # B3: oględziny w świecie — [C] wyjmuje broń z imadła i odkłada
 		_insp_on = not _insp_on or was >= 0
 		_insp_yaw = 0.35
 		_insp_pitch = 0.12
@@ -1552,7 +1470,7 @@ func _world_anchor(slot: String) -> Vector2:
 	else:                                                   # gniazdo bez podzespołu: lufa i wylot na osi przewodu, mechanizm w przekroju bryły
 		var w := int(LIST[_sel])
 		var key := String(Weapons.def(w).key)
-		p = gun.global_transform * GunStage.slot_point(gun, key, Parts.decode(key, Profile.fit_code(w)), slot)
+		p = gun.global_transform * GunShape.slot_point(gun, key, Parts.decode(key, Profile.fit_code(w)), slot)
 		if not p.is_finite():
 			return Vector2(INF, INF)
 	var aspect := size.x / size.y
@@ -1562,10 +1480,10 @@ func _world_anchor(slot: String) -> Vector2:
 		return Vector2(INF, INF)
 	return Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
 
-## Poświata wybranego gniazda na broni w imadle (jak w podglądzie: krawędzie świecą, tekstura czytelna); `on` = false — zdejmuje.
+## Poświata wybranego gniazda na broni w imadle (krawędzie świecą, tekstura czytelna); `on` = false — zdejmuje.
 func _world_glow(on: bool) -> void:
 	var want: Array = []
-	if on and _workbench.world:
+	if on:
 		want = _world_slot_nodes(_bench_slot)[1]
 	var same := want.size() == _glow_nodes.size()
 	if same:
@@ -1582,7 +1500,7 @@ func _world_glow(on: bool) -> void:
 		return
 	if _glow_mat == null:
 		_glow_mat = ShaderMaterial.new()
-		_glow_mat.shader = PipeWarm.shader(GunStage.GLOW_SHADER)
+		_glow_mat.shader = PipeWarm.shader(GunShape.GLOW_SHADER)
 		_glow_mat.set_shader_parameter("strength", 0.3)        # pod ciepłą lampą ławy duża część (bęben) świeciła na biało
 	for node in want:
 		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
@@ -1629,10 +1547,10 @@ func _preview_part() -> String:
 ## B2: przymiarka na ławie — wybrana część leży na filcu z karteczką zmian, obecna część gniazda wysuwa się lekko z broni.
 func _world_preview(on: bool) -> void:
 	var st = _bench_state()
-	var id := _preview_part() if on and _workbench.world else ""
+	var id := _preview_part() if on else ""
 	if st != null:
 		st.set_bench_preview(id)
-	# wysunięcie obecnej części gniazda (jak PULL_M w podglądzie)
+	# wysunięcie obecnej części gniazda
 	var want := {}
 	if id != "":
 		var dir: Vector3 = MountJob.PULL_DIR.get(_bench_slot, Vector3.UP)
@@ -1748,7 +1666,7 @@ func _world_inspect(delta: float, on: bool) -> void:
 	var th := tan(deg_to_rad(float(fr["fov"]) * 0.5))
 	var u := (band.x + band.y) - 1.0                        # środek wolnego pasa w −1…1 — broń nie wchodzi pod kartę
 	var frac := maxf(0.2, band.y - band.x)
-	var length: float = GunStage.stable_bounds(String(Weapons.def(int(LIST[_sel])).key)).size.x
+	var length: float = GunShape.stable_bounds(String(Weapons.def(int(LIST[_sel])).key)).size.x
 	var dist := maxf(0.35, length / (INSP_FILL * frac * 2.0 * th * aspect))
 	var target := eye + cam * Vector3(u * th * aspect * dist, 0.0, -dist)
 	var turn := Basis(Vector3.UP, _insp_yaw) * Basis(Vector3.RIGHT, _insp_pitch)

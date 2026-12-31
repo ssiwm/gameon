@@ -38,7 +38,6 @@ const ALLOW := {
 		"res://scripts/char3d.gd": "podgląd postaci 2X jak świat, na LOW bez MSAA",
 		"res://scripts/menu_forest.gd": "tło menu bez MSAA (obraz rozmyty)",
 		"res://scripts/gun_preview.gd": "mały podgląd broni 4X",
-		"res://scripts/gun_stage.gd": "broń na stanowisku 4X",
 		"res://scripts/weapon_inspect.gd": "oględziny broni 4X",
 		"res://scripts/range3d/range_view.gd": "strzelnica FPP 4X: przyrządy celownicze z bliska",
 		"res://scripts/dev/dev_perf.gd": "pomiar kosztu GPU (`--perf`), tylko dev",

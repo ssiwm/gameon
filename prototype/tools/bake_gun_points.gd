@@ -1,13 +1,13 @@
 extends SceneTree
 ## Liczy z modeli obrysy broni i punkty gniazd, których żaden podzespół nie pokazuje (mechanizm, lufa w osłonie), dla każdego zestawu części,
-## i zapisuje je do pliku gry (gun_stage.gd `BAKED`). Uruchamiaj po przebudowie modelu broni albo części i po dodaniu części;
+## i zapisuje je do pliku gry (gun_shape.gd `BAKED`). Uruchamiaj po przebudowie modelu broni albo części i po dodaniu części;
 ## `tools/test_bench_work.gd` pada, gdy plik nie zgadza się z modelami.
 ##   godot --headless --path prototype -s tools/bake_gun_points.gd
 
 func _initialize() -> void:
 	await process_frame
 	var data := measured()
-	var out: String = load("res://scripts/gun_stage.gd").BAKED
+	var out: String = load("res://scripts/gun_shape.gd").BAKED
 	var file := FileAccess.open(out, FileAccess.WRITE)
 	if (data["bounds"] as Dictionary).is_empty() or file == null or not file.store_string(JSON.stringify(data, "\t", true, true) + "\n"):
 		printerr("zapis %s się nie udał" % out)
@@ -18,7 +18,7 @@ func _initialize() -> void:
 
 ## {bounds: {broń: [x, y, z, dx, dy, dz]}, points: {„broń|części|gniazdo”: [x, y, z]}} policzone z modeli. Broń składana jak w imadle ławy.
 static func measured() -> Dictionary:
-	var stage: GDScript = load("res://scripts/gun_stage.gd")
+	var shape: GDScript = load("res://scripts/gun_shape.gd")
 	var model: GDScript = load("res://scripts/gun_model.gd")
 	var pose: GDScript = load("res://scripts/weapon_parts_pose.gd")
 	var parts: GDScript = load("res://scripts/parts.gd")
@@ -31,7 +31,7 @@ static func measured() -> Dictionary:
 		var key := String(weapons.def(w).key)
 		if not ResourceLoader.exists("%sgun_%s.glb" % [model.DIR, key]):
 			continue
-		var box: AABB = stage.measure_bounds(key)
+		var box: AABB = shape.measure_bounds(key)
 		bounds[key] = [box.position.x, box.position.y, box.position.z, box.size.x, box.size.y, box.size.z]
 		var slots: Array = parts.slots_of(key)
 		for ids: Array in _sets(parts, key, slots):
@@ -39,8 +39,8 @@ static func measured() -> Dictionary:
 			pose.rest(gun, key)
 			for slot: String in slots:
 				if mount.slot_targets(gun, key, mount.slot_id(ids, slot), slot).is_empty():
-					var p: Vector3 = stage.measure_point(gun, key, ids, slot)
-					points[stage.point_sig(key, ids, slot)] = [p.x, p.y, p.z]
+					var p: Vector3 = shape.measure_point(gun, key, ids, slot)
+					points[shape.point_sig(key, ids, slot)] = [p.x, p.y, p.z]
 			gun.free()
 	return {"bounds": bounds, "points": points}
 

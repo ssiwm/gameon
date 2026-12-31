@@ -1,5 +1,5 @@
 extends SceneTree
-## Praca, jaką kosztuje jeden krok wyboru na ławie i stanowiskach (row_pool.gd, gun_stage.gd, station_state3d.gd, look_prep.gd). Milisekundy
+## Praca, jaką kosztuje jeden krok wyboru na ławie i stanowiskach (row_pool.gd, gun_shape.gd, station_state3d.gd, look_prep.gd). Milisekundy
 ## zależą od maszyny, więc test liczy to, co je zjadało: nowe kontrolki na karcie i składane modele. Prawdziwa kryjówka bez okna.
 ##  - drugie przejście po tych samych pozycjach karty nie tworzy ani jednej kontrolki;
 ##  - lista z wierszy używanych ponownie wygląda jak zbudowana od zera (tekst, kolory, ramki, wymiary), a klik w wiersz wybiera jego pozycję;
@@ -728,8 +728,8 @@ func _locker() -> void:
 
 ## Zapisane obrysy broni i punkty gniazd zgadzają się z modelami (tools/bake_gun_points.gd).
 func _baked() -> void:
-	var stage: GDScript = load("res://scripts/gun_stage.gd")
-	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(stage.BAKED))
+	var shape: GDScript = load("res://scripts/gun_shape.gd")
+	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(shape.BAKED))
 	var now: Dictionary = load("res://tools/bake_gun_points.gd").measured()
 	var bad: Array = []
 	for kind in ["bounds", "points"]:
@@ -741,4 +741,4 @@ func _baked() -> void:
 		for key in file[kind]:
 			if not now[kind].has(key):
 				bad.append("%s: tylko w pliku" % key)
-	_ok(bad.is_empty() and not (now["bounds"] as Dictionary).is_empty(), "%s: %d broni i %d punktów jak w modelach %s" % [stage.BAKED, now["bounds"].size(), now["points"].size(), bad.slice(0, 3)])
+	_ok(bad.is_empty() and not (now["bounds"] as Dictionary).is_empty(), "%s: %d broni i %d punktów jak w modelach %s" % [shape.BAKED, now["bounds"].size(), now["points"].size(), bad.slice(0, 3)])

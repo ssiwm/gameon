@@ -171,9 +171,8 @@ func _gen_test() -> void:
 	var wui := get_tree().get_first_node_in_group("workshop_ui")
 	wui.open()
 	await get_tree().create_timer(0.3).timeout
-	var tiles: Array = wui._tiles
-	(tiles[3] as Button).pressed.emit()
-	var opened_ok: bool = wui.is_open() and tiles.size() == 12 and wui._sel == 3 and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+	wui._select(3)
+	var opened_ok: bool = wui.is_open() and wui.LIST.size() == 12 and wui._sel == 3 and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
 	var bench_tabs: Array = wui._page_btns.filter(func(b: Button) -> bool: return b.visible).map(func(b: Button) -> String: return b.text)
 	var tab_ev := InputEventKey.new()
 	tab_ev.physical_keycode = KEY_TAB

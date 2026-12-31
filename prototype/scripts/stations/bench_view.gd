@@ -1,7 +1,7 @@
 extends RefCounted
-## Zakładka ARMS (WORKSHOP_IMMERSION_PLAN.md R0.3): kafle broni, karta szczegółów z porównaniem, ława rusznikarza (GunsmithPanel —
-## gniazda, części, zestawy) i papierowe wiersze karty. Wspólna dla ławy, konserwacji, pracowni i tokarki (MODE_PAGES — strona 0).
-## Wydzielone z workshop_ui.gd bez zmiany zachowania, jak widoki z 1.7.420: stan panelu (kafle, etykiety, wybór) zostaje
+## Zakładka ARMS (WORKSHOP_IMMERSION_PLAN.md R0.3): ława rusznikarza (GunsmithPanel — gniazda, części, zestawy) i kartka broni wspólna dla
+## konserwacji, pracowni i tokarki (MODE_PAGES — strona 0) z porównaniem i papierowymi wierszami.
+## Wydzielone z workshop_ui.gd bez zmiany zachowania, jak widoki z 1.7.420: stan panelu (etykiety, wybór) zostaje
 ## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. Po funkcje, z których korzysta panel, inne widoki albo testy,
 ## panel sięga funkcjami o tych samych nazwach.
 
@@ -9,14 +9,12 @@ const Actions := preload("res://scripts/actions.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
-const GunIcon := preload("res://scripts/gun_icon.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Parts := preload("res://scripts/parts.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
-const Throwables := preload("res://scripts/throwables.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const WeaponDefinition := preload("res://scripts/weapon_def.gd")
@@ -34,77 +32,32 @@ var tier_rows: RowPool                   ## wiersze `ui._d_tiers`: części toka
 func _init(panel: Control) -> void:
 	ui = panel
 
-func _make_tile(w: int, idx: int) -> Widgets.Tile:
-	var t := Widgets.Tile.new()
-	t.weapon = w
-	var ic := GunIcon.new()
-	var d: RefCounted = Weapons.base_def(w)
-	ic.plate = true
-	ic.k = 0.3
-	ic.set_gun(int(d.gun_row), d.tracer_color, Color.WHITE)
-	_dress_tile(t, ic, String(d.name))
-	_add_bar(t, Widgets.TierBar.new())
-	t.pressed.connect(ui._select.bind(idx))
-	return t
-
-## Wspólna ramka kafla: style stanów, miniatura w polu po lewej, nazwa i (pusta) linia stanu. Wysoki kafel (wygląd) — obie linie wyśrodkowane.
-func _dress_tile(t: Widgets.CardTile, icon: Control, title: String) -> void:
-	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
-		t.add_theme_stylebox_override(st, UiTheme.tile_box("hover" if st == "hover" else "normal"))
-	icon.position = Vector2(4, 5)
-	icon.size = Vector2(54, t.custom_minimum_size.y - 10.0)
-	t.add_child(icon)
-	t.icon_node = icon
-	var mid = (t.custom_minimum_size.y - ui.TILE_H) * 0.5
-	t.name_label = UiTheme.label(title, 10, UiTheme.TEXT)
-	t.name_label.position = Vector2(64, 6.0 + mid)
-	t.add_child(t.name_label)
-	t.state_label = UiTheme.label("", 8, UiTheme.MUTED)
-	t.state_label.position = Vector2(64, 25.0 + mid)
-	t.add_child(t.state_label)
-
-## Cena z monetą w linii stanu (zaopatrzenie).
-func _add_price(t: Widgets.CardTile) -> void:
-	t.coin = Widgets.Coin.new()
-	t.coin.position = Vector2(64, 26)
-	t.add_child(t.coin)
-	t.price_label = UiTheme.label("", 10, ui.GOLD)
-	t.price_label.position = Vector2(76, 23)
-	t.add_child(t.price_label)
-
-## Jedyny wskaźnik kafla: kropki przy prawej krawędzi.
-func _add_bar(t: Widgets.CardTile, bar: Control) -> void:
-	t.bar = bar
-	t.add_child(bar)
-	t.place_bar()
-
+## Kartka broni konserwacji, pracowni i tokarki (ława ma `_workbench`). Kolejność jest jedna: nagłówek druku, nazwa broni, linijka akt
+## (pracownia), wiersze części, droga na korku (pracownia) albo rysunek części (tokarka), czynności albo zdanie, „teraz → po”, opis i geody.
+## Czego stanowisko nie używa, to chowa.
 func _build_detail() -> Control:
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
+	v.custom_minimum_size.x = ui.DETAIL_W
 	v.add_theme_constant_override("separation", 4)
 	ui._arms_detail = v
 	ui._v_service.build_head(v)
-	ui._cork = LabArt.CorkChain.new()                        # pracownia (ST-05): tablica korkowa z łańcuchem kroków
-	ui._cork.visible = false
-	v.add_child(ui._cork)
-	ui._dossier_head = UiTheme.mono(UiTheme.ink("", 7, UiTheme.INK_MUTED))       # akta Obiektu 86 (sprzęt bunkra — cyrylica, D1a)
-	ui._dossier_head.visible = false
-	v.add_child(ui._dossier_head)
+	ui._d_title = _ink_heading()
+	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	v.add_child(ui._d_title)
 	ui._redacted = LabArt.Redacted.new()
 	ui._redacted.color = UiTheme.INK
 	ui._redacted.visible = false
 	v.add_child(ui._redacted)
-	ui._blueprint = LabArt.Blueprint.new()                   # tokarka (ST-06): rysunek części z drukarki zamiast sceny z bronią
+	ui._d_tiers = VBoxContainer.new()
+	ui._d_tiers.add_theme_constant_override("separation", 1)
+	v.add_child(ui._d_tiers)
+	tier_rows = RowPool.new(ui._d_tiers)
+	ui._cork = LabArt.CorkChain.new()
+	ui._cork.visible = false
+	v.add_child(ui._cork)
+	ui._blueprint = LabArt.Blueprint.new()
 	ui._blueprint.visible = false
 	v.add_child(ui._blueprint)
-	ui._d_stage = GunStage.new()
-	ui._d_stage.custom_minimum_size = Vector2(0, 76)
-	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki montażu (I4)
-	v.add_child(ui._d_stage)
-	ui._d_title = _ink_heading()
-	v.add_child(ui._d_title)
-	ui._d_tag = UiTheme.ink("", 8, UiTheme.INK_MUTED)
-	v.add_child(ui._d_tag)
 	ui._d_panel = VBoxContainer.new()
 	ui._d_panel.add_theme_constant_override("separation", 3)
 	v.add_child(ui._d_panel)
@@ -116,20 +69,12 @@ func _build_detail() -> Control:
 	v.add_child(ui._d_stats)
 	stat_rows = RowPool.new(ui._d_stats)
 	v.add_child(_paper_rule())
-	ui._d_tiers = VBoxContainer.new()
-	ui._d_tiers.add_theme_constant_override("separation", 1)
-	v.add_child(ui._d_tiers)
-	tier_rows = RowPool.new(ui._d_tiers)
 	ui._d_text = UiTheme.ink("", 8)
+	ui._d_text.add_theme_font_override("font", UiTheme.whisper_font())      # opis maszynopisem, jak reszta druku
 	ui._d_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._d_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
+	ui._d_text.custom_minimum_size.x = ui.DETAIL_W
 	v.add_child(ui._d_text)
-	ui._action = Button.new()
-	ui._action.focus_mode = Control.FOCUS_NONE
-	ui._action.add_theme_font_size_override("font_size", 10)
-	ui._action.add_theme_color_override("font_disabled_color", UiTheme.BONE_DIM)     # wyłączona akcja niesie podpowiedź („wybierz gniazdo”)
-	ui._action.pressed.connect(ui._act)
-	v.add_child(ui._action)
+	ui._v_lab.build_geodes(v)
 	return v
 
 ## Opcje części broni `w` w kolejności gniazd: [{slot, id}] — id "" to element fabryczny gniazda. Na końcu „SERVICE / clean”: czyszczenie
@@ -305,24 +250,6 @@ func _lathe_more() -> String:
 		bits.append(tr("+%d to buy at the bench") % buy)
 	return "  ·  ".join(bits)
 
-## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
-func _queue_summary(skip_batches := false) -> String:
-	var lines: Array[String] = []
-	if Profile.target != "":                                     # E4: cel postaci pierwszym wierszem tablicy zadań
-		lines.append(Upgrades.briefing_line(Profile.target))
-	for entry in [[tr("Research"), Scrap.research], [tr("Machining"), Scrap.lathe]]:
-		for id in entry[1]:
-			lines.append(tr("%s: %s — after a successful mission") % [String(entry[0]), tr(String(Parts.get_part(String(id)).get("name", id)))])
-	for id in Scrap.schematics:
-		if not Scrap.lathe.has(id):                               # E2/E3: schemat ręczny albo w kolejce tokarki — etap ze słownika
-			lines.append("%s: %s" % [tr(String(Parts.get_part(String(id)).get("name", id))), Upgrades.stage_line(String(id), Upgrades.stage(String(id)))])
-	for kind in ([] if skip_batches else Scrap.orders):          # prasa pokazuje partie w świecie
-		lines.append(tr("Batch: %s — after a successful mission") % tr(String(Throwables.KINDS[String(kind)]["name"])))
-	for kind in Scrap.deliveries:
-		var station := tr("PYROTECHNICS") if Scrap.supply_station(String(kind)) == "pyro_bench" else tr("RELOADING PRESS")
-		lines.append(tr("Ready: %s · %d rounds — collect at %s") % [tr(String(Throwables.KINDS[String(kind)]["name"])), int(Scrap.deliveries[kind]), station])
-	return "\n".join(lines)
-
 func _slot_label(key: String, slot: String) -> String:
 	return tr(Parts.slot_name(key, slot))
 
@@ -428,7 +355,8 @@ func _refresh_detail(w: int) -> void:
 	# ława pokazuje broń na karcie `_workbench`, a karta pozostałych stanowisk jest wtedy schowana: jej wiersze powstawały co krok kursora
 	# dla nikogo (ok. 16 ms na każdą zmianę części)
 	var listed: bool = ui._mode != "bench"
-	ui._service_skin(ui._mode in ["service", "lathe", "lab"])
+	if listed:
+		ui._service_skin()
 	ui._v_service.sync_tabs()
 	ui._action.disabled = false
 	_act_state(ui._action, "", 0)
@@ -466,41 +394,7 @@ func _refresh_detail(w: int) -> void:
 		pv_code = Parts.encode(key, choice)
 		if pv_code != mine:
 			preview = Weapons.def_build(w, Weapons.build_of(ammo_type, pv_code))
-	# na ławie broń już z częścią spod kursora; ona (albo fabryczny element gniazda) świeci i jest wysunięta
-	var hl_part := unlocked and not o.is_empty() and String(o["slot"]) != "preset" and String(o["slot"]) != "service"
-	var hl_slot := String(o.get("slot", "")) if hl_part else ("barrel" if unlocked and not o.is_empty() and String(o["id"]) == "barrel" else "")
-	(ui._d_stage as GunStage).show_gun(w, Parts.decode(key, pv_code), String(o.get("id", "")) if hl_part else "", hl_slot, not unlocked)
-	(ui._d_stage as GunStage).set_dirt((1.0 - Profile.condition(key) / 100.0) if unlocked and not base.is_melee() else 0.0)   # brud wg stanu broni (W2)
 	ui._d_title.text = String(base.name)
-	var tag := tr(Codex._slot_name(base))
-	if unlocked and not Parts.of(key).is_empty():
-		tag += tr("  ·  UNLOCKED %d / %d") % [Scrap.parts_owned(w), Parts.of(key).size()]
-		tag += tr("  ·  FITTED %d") % Parts.decode(key, mine).size()
-	elif not unlocked:
-		tag += tr("  ·  LOCKED")
-	if unlocked and Profile.kills(key) > 0:
-		tag += tr("  ·  KILLS %d") % Profile.kills(key)                    # historia broni (etap 5b)
-	if unlocked:
-		# wprawa (etap 5a): stopień i punkty do następnego
-		var ml := Profile.mastery_level(key)
-		var mp := Profile.mastery_points(key)
-		if ml < Profile.MASTERY_XP.size() - 1:
-			tag += tr("  ·  MASTERY %s  (%d / %d)") % [["0", "I", "II", "III", "IV", "V"][ml], mp, int(Profile.MASTERY_XP[ml + 1])]
-		else:
-			tag += tr("  ·  MASTERY %s") % ["0", "I", "II", "III", "IV", "V"][ml]
-	if ui._mode == "bench" and Settings.realistic_handling:
-		var lp = ui._local_wc()
-		if lp != null:
-			var km: float = lp.kit_mass()
-			tag += UiTheme.num_text(tr("  ·  KIT %.1f kg  (run noise %+d%%)") % [km, int(round((lp.mass_noise_mult() - 1.0) * 100.0))])   # masa ekwipunku (W5)
-	if cur.uses_ammo() and Ammo.name_of(String(cur.caliber), ammo_type) != "":         # ogniwo LR-7 nie ma nazwy naboju
-		tag += tr("  ·  AMMO %s") % Ammo.name_of(String(cur.caliber), ammo_type)
-	ui._d_tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._d_tag.custom_minimum_size.x = ui.DETAIL_W
-	ui._d_tag.text = tag
-	var queue := _queue_summary()
-	if queue != "":
-		ui._d_tag.text += "\n" + queue
 	# statystyki: broń, jaką masz teraz, i ta sama z częścią spod kursora (złote wartości — zmiany względem bieżącego montażu)
 	# (karta pomocnicza zamiast tabeli ma słupki „teraz → po” — tokarka i pracownia — albo wiersze czynności: konserwacja i szlifierka)
 	var jobs: bool = unlocked and (ui._mode == "service" or (ui._mode == "lathe" and base.is_melee()))
@@ -685,7 +579,8 @@ func _refresh_detail(w: int) -> void:
 	ui._v_service.present(w)                             # konserwacja: sprawna broń — pieczątka bez przycisku (SERVICE_CLARITY_PLAN.md K2)
 	if ui._mode == "bench":
 		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
-	ui._dress_lab_lathe(w, o)
+	if listed:
+		ui._dress_lab_lathe(w, o)
 	ui._card.reset_size()
 
 func _bench_slots() -> Array:
@@ -751,12 +646,10 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		var fitted := Profile.fitted(key, String(slot))
 		var name := tr("Sets") if slot == "preset" else _slot_label(key, String(slot))
 		var short_name: String = name if Parts.SLOT_LABELS.has("%s:%s" % [key, slot]) or slot == "feed" else {"stock": tr("Grip") if cur.is_melee() else tr("Stock"), "optic": tr("Sight"), "preset": tr("Sets")}.get(slot, name)
-		# C4: kafel gniazda — ile części kupionych (fabryczna się liczy) na ile wszystkich, kropka „nowe” przy nieoglądanej części
+		# C4: kafel gniazda — zamontowana część, węzły opcji i kropka „nowe” przy nieoglądanej części
 		var in_slot: Array = Parts.in_slot(key, String(slot)) if slot != "preset" else []
-		var owned := 1 + in_slot.filter(func(pp: Dictionary) -> bool: return Scrap.has_part(String(pp["id"]))).size()
 		slots.append({"id": slot, "name": name, "short": short_name,
 			"fitted": tr("Factory") if fitted == "" else tr(String(Parts.get_part(fitted)["name"])),
-			"owned": owned if slot != "preset" else 0, "total": in_slot.size() + 1 if slot != "preset" else 0,
 			"new": in_slot.any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"]))),
 			"nodes": _slot_nodes(key, String(slot)) if slot != "preset" else []})
 	if ui._bench_slot == "" and not slots.is_empty():
@@ -850,7 +743,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		# D11 (UPGRADES_CLARITY_PLAN.md E2): klasa wymiany nad zdaniem, drobne minusy (masa, dobycie) zwinięte w jednym wierszu
 		var minor := Upgrades.trivial_text(Upgrades.part_changes(id))
 		description = Upgrades.trade_label(Upgrades.trade_class(id)) + (("  ·  " + tr("minor: %s") % minor) if minor != "" else "") + "\n" + description
-	if id != "" and part_slot != "preset" and not GunStage.GunModel.has_model(id):
+	if id != "" and part_slot != "preset" and not GunModel.has_model(id):
 		description += "\n" + tr("Internal modification · compare its effects on the card.")
 	# C3: słupki „teraz / po zamianie” (podgląd części) albo „fabryczna / twoja broń” (bez podglądu, broń z częściami)
 	var bars: Array = []
@@ -870,7 +763,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	var ml := Profile.mastery_level(key)
 	var noise_now := StationNoise.mag_level(cur) if cur.uses_ammo() else -1.0
 	var noise_new := StationNoise.mag_level(preview) if preview != null and cur.uses_ammo() else -1.0
-	ui._workbench.present({"name": String(cur.name), "meta": meta, "role": _fit_role(w, key, cur) if unlocked else "", "tag": ui._d_tag.text, "preview": preview != null,
+	ui._workbench.present({"name": String(cur.name), "meta": meta, "role": _fit_role(w, key, cur) if unlocked else "", "preview": preview != null,
 		"serial": "86-%04d" % (absi(hash(key)) % 10000), "kills": kills, "mastery": ml, "mastery_points": mp,
 		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
 		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
@@ -1205,7 +1098,7 @@ func _select(i: int) -> void:
 		(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
 		ui._opt = ui._first_part_opt()
 		ui._refresh()
-		ui.soften(ui._workbench._middle if ui._workbench.world else ui._arms_detail)     # miękkie przejście do nowej broni
+		ui.soften(ui._workbench._middle if ui._mode == "bench" else ui._arms_detail)     # miękkie przejście do nowej broni
 		return
 	ui._refresh()
 
@@ -1412,37 +1305,28 @@ func hint(pad: bool) -> String:
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 
-## Zakładka ARMS: siatka broni, kartka „do zrobienia” stołu konserwacji, karta szczegółów, pracownia / tokarka i ława rusznikarza.
+## Zakładka ARMS: kartka broni pod zakładkami teczki (konserwacja, pracownia, tokarka), ława rusznikarza i wspólny przycisk akcji pod nimi.
 func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 10)
-	body.add_child(left)
-	ui._arms_left = left
-	var grid := GridContainer.new()
-	grid.columns = ui.COLS
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	left.add_child(grid)
-	for i in ui.LIST.size():
-		var t = ui._make_tile(int(ui.LIST[i]), i)
-		grid.add_child(t)
-		ui._tiles.append(t)
 	ui._arms_paper = ui._paper(ui._build_detail())
 	ui._arms_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ui._arms_col = VBoxContainer.new()
-	ui._arms_col.add_theme_constant_override("separation", 0)
-	body.add_child(ui._arms_col)
-	ui._v_service.build_tabs(ui._arms_col)
-	ui._arms_col.add_child(ui._arms_paper)
-	ui._build_lab_lathe(left, body)
-	ui._legacy_stage = ui._d_stage as GunStage
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(col)
+	ui._v_service.build_tabs(col)
+	col.add_child(ui._arms_paper)
 	ui._workbench = GunsmithPanel.new()
-	ui._workbench.custom_minimum_size = Vector2(606, 240)
+	ui._workbench.custom_minimum_size = Vector2(440, 240)
 	root.add_child(ui._workbench)
 	ui._workbench.visible = false
-	ui._workbench.foley.connect(ui._station_sound)
 	ui._workbench.weapon_selected.connect(ui._select)
 	ui._workbench.slot_selected.connect(ui._pick_slot)
 	ui._workbench.option_selected.connect(ui._pick_opt)
 	ui._workbench.inspect_requested.connect(ui._inspect)
 	ui._workbench.save_requested.connect(ui._save_current_preset)
+	ui._action = Button.new()
+	ui._action.focus_mode = Control.FOCUS_NONE
+	ui._action.add_theme_font_size_override("font_size", 10)
+	ui._action.add_theme_color_override("font_disabled_color", UiTheme.BONE_DIM)     # wyłączona akcja niesie podpowiedź („wybierz gniazdo”)
+	ui._action.pressed.connect(ui._act)
+	root.add_child(ui._action)

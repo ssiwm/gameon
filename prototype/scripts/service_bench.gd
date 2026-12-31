@@ -3,7 +3,7 @@ extends "res://scripts/station.gd"
 ## gracz stoi przy nim, HUD podpowiada [E]; naciśnięcie otwiera panel warsztatu w trybie „service" (workshop_ui.gd) — czyszczenie broni
 ## (rozłożonej na ławie 3D) i wymiana części eksploatacyjnych: lufy i sprężyn (Profile.WEAR_PARTS, Scrap.SERVICE_COST).
 
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunShape := preload("res://scripts/gun_shape.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -29,7 +29,7 @@ func _init() -> void:
 	props = [["table", 0.0], ["stool", 1.4]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-14.0, -24.0, 28.0, 24.0)
 
-## Ujęcie karty (SERVICE_CLARITY_PLAN.md K1): kamera świata w 3/4 na broń na płótnie, kadr wg długości broni (`GunStage.stable_bounds`, jak
+## Ujęcie karty (SERVICE_CLARITY_PLAN.md K1): kamera świata w 3/4 na broń na płótnie, kadr wg długości broni (`GunShape.stable_bounds`, jak
 ## ujęcie ARMS ławy, workshop.gd `arms_shot`) — broń zajmuje FIT_FILL wolnego pasa obok karty. Broń leży niżej niż w imadle ławy, więc oko
 ## stoi wyżej nad nią (FIT_TILT), żeby było widać też płótno.
 const FIT_FILL := 0.84
@@ -48,7 +48,7 @@ func _card_key() -> String:
 
 ## Ujęcie 3/4 na broń `key` w kołysce na płótnie dla pasa `band` (od–do szerokości ekranu).
 func card_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
-	var box: AABB = GunStage.stable_bounds(key)
+	var box: AABB = GunShape.stable_bounds(key)
 	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
 	var th := tan(deg_to_rad(FIT_FOV * 0.5))
 	var dist := maxf(maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect)), box.size.y / (FIT_TALL * 2.0 * th))
@@ -72,7 +72,7 @@ func focus_target() -> Vector3:
 	var key := _card_key()
 	if key == "":
 		return super()
-	var box: AABB = GunStage.stable_bounds(key)
+	var box: AABB = GunShape.stable_bounds(key)
 	return StationShot.target(global_position, models, {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
 
 ## Zbliżenie przygaszone jak ława ARMS, tokarka i pracownia: wisząca lampa stanowiska (spot 9) przepalała jasną stal broni na płótnie.
