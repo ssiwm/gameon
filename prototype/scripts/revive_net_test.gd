@@ -59,8 +59,12 @@ func run() -> void:
 			_check(Profile.xp == before + Profile.XP_REVIVE, "jedna nagroda po powtórzeniu wyniku")
 		await get_tree().create_timer(0.75).timeout
 	var level := get_tree().get_first_node_in_group("level")
-	var spot := level.get_node_or_null("Nail_Opening1") as Node2D
-	_check(spot != null, "na mapie jest otwór do zabicia deskami")
+	var gate := ""                                      # wejście do zabicia deskami: pierwsze drzwi wyważone na starcie (1.2: brama hali stacji)
+	for wd: Dictionary in level._wall_defs:
+		if bool(wd.get("start_open", false)) and gate == "":
+			gate = String(wd["name"])
+	var spot := level.get_node_or_null("Nail_" + gate) as Node2D
+	_check(spot != null, "na mapie jest otwór do zabicia deskami (%s)" % gate)
 	if spot != null:
 		me.global_position = spot.global_position + Vector2(-20, -1)
 		me.velocity = Vector2.ZERO
@@ -73,9 +77,9 @@ func run() -> void:
 		Input.action_press("interact")
 		if multiplayer.is_server():
 			_check(await _wait_for(func(): return spot._workers.size() == 2, 1.8), "dwóch graczy przy tej samej desce")
-		_check(await _wait_for(func(): return level.boards_of("Opening1") == 1), "przybito ostatnią deskę")
+		_check(await _wait_for(func(): return level.boards_of(gate) == 1), "przybito ostatnią deskę")
 		await get_tree().create_timer(2.4).timeout
-		_check(level.boards_of("Opening1") == 1 and Scrap.loot == stock and not spot._holding, "trzymanie nie wydaje złomu")
+		_check(level.boards_of(gate) == 1 and Scrap.loot == stock and not spot._holding, "trzymanie nie wydaje złomu")
 		Input.action_release("interact")
 		await get_tree().create_timer(0.5).timeout
 	if multiplayer.is_server():

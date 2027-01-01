@@ -94,6 +94,7 @@ const PipeBook := preload("res://scripts/pipe_book.gd")
 const PipeAhead := preload("res://scripts/pipe_ahead.gd")
 const PipeLooks := preload("res://scripts/pipe_looks.gd")
 const LoadSlice := preload("res://scripts/load_slice.gd")
+const LampCords3D := preload("res://scripts/lamp_cords3d.gd")
 
 const PX := Level3D.PX
 const FOV := 40.0
@@ -2093,7 +2094,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Decal3D.build_decals(root, rows, roundi(float(_level.get("underground_y")) * PX / Level3D.T))],
 		["undergrowth", func() -> void: await _with_patch(pair, 1, func() -> void: Forest3D.build_undergrowth(root, rows))],
 		["front_edge", func() -> void: await _with_patch(pair, 1, func() -> void: Forest3D.build_front_edge(root, rows))],
-		["deco", func() -> void: _build_deco(root)],
+		["deco", func() -> void:
+			_build_deco(root)
+			_build_lamp_cords(root, rows)],
 		["oil_spills", func() -> void: await _build_oil_spills(root, rows)],
 		["fog_volumes", func() -> void: Atmos3D.build_fog_volumes(root, rows, 0.02 if hub else 0.035)],
 		["front", func() -> void:
@@ -6784,13 +6787,23 @@ func _ceiling_dust_fire(at: Vector2, dust: Dictionary, pebbles: Dictionary) -> v
 	if not pebbles.is_empty():
 		spawn_burst(at, pebbles)
 
-const LAMP_SWAY_W := 3.3                 ## częstość wahadła lampy na kablu ok. 0,9 m: √(g / l) [rad/s]
-const LAMP_SWAY_DAMP := 1.0              ## tłumienie wahań [1/s] — po granacie obok lampa buja się ok. 5–6 s
+const LAMP_SWAY_W := 3.3                 ## częstość wahadła lampy na kablu LampCords3D.BULB_M (0,9 m): √(g / l) [rad/s]; dłuższy kabel buja się wolniej
+const LAMP_SWAY_DAMP := 1.0              ## tłumienie wahań [1/s] — po granacie obok lampa buja się ok. 5–6 s, na długim kablu w hali ok. 10 s
 const LAMP_SWAY_MAX := 0.55              ## największe wychylenie [rad] (ok. 30°)
 var _lamp_sway := {}                     ## id lampy → [lampa (Node2D), kąt, prędkość kątowa]
+var _lamp_cords: LampCords3D             ## kable lamp bieżącej mapy (pod `_geo`) albo null
+
+## Kable lamp mapy (`lamp_cords3d.gd`): razem z geometrią, bo lampy stoją od startu mapy.
+func _build_lamp_cords(root: Node3D, rows: Array) -> void:
+	var lamps := get_tree().get_nodes_in_group("lamps").filter(func(n: Node) -> bool: return n is Node2D and not n.is_queued_for_deletion())
+	_lamp_cords = LampCords3D.build(root, rows, lamps, ItemsHd.body_wp("lamp").y * 0.9 - LAMP_MODEL_PX * float(ITEM_SCALE["lamp"]), float(ITEM_Z.get("lamp", ITEM_Z_DEF)), LAYER_WORLD)
+
+## Ile razy ramię wahadła lampy jest dłuższe od zwykłego (lampa tuż pod stropem: 1).
+func _lamp_arm(lamp: Node2D) -> float:
+	return _lamp_cords.arm(lamp) / LampCords3D.BULB_M if is_instance_valid(_lamp_cords) else 1.0
 
 ## Wybuch (albo zawał) w pobliżu rozbuja wiszące lampy (`lamp.gd`: kryjówka `l` i lampy misji `I`): od strony wybuchu, słabiej z odległością.
-## Tylko obraz — model, poświata i światło 3D obracają się wokół punktu pod sufitem; światło 2D (Stalker, ćmy) zostaje na miejscu.
+## Tylko obraz — model, kabel, poświata i światło 3D obracają się wokół punktu w stropie; światło 2D (Stalker, ćmy) zostaje na miejscu.
 func kick_lamps(pos: Vector2, radius: float, strength := 1.0) -> void:
 	if Settings.fx_mult() <= 0.0:
 		return
@@ -6806,7 +6819,7 @@ func kick_lamps(pos: Vector2, radius: float, strength := 1.0) -> void:
 		var side := signf(d.x) if absf(d.x) > 1.0 else (1.0 if randf() < 0.5 else -1.0)
 		var id := (n as Node).get_instance_id()
 		var s: Array = _lamp_sway.get(id, [n, 0.0, 0.0])
-		s[2] = float(s[2]) + side * kick            # obrót wokół osi Z: dodatni kąt wychyla dół lampy w prawo — wybuch z lewej pcha ją w prawo
+		s[2] = float(s[2]) + side * kick / _lamp_arm(n as Node2D)            # obrót wokół osi Z: dodatni kąt wychyla dół lampy w prawo — wybuch z lewej pcha ją w prawo
 		_lamp_sway[id] = s
 
 ## Wahadło lamp (po `_sync_items`, `_sync_lamps` i `_sync_lights`, które co klatkę stawiają model, poświatę i światło w pozycji spoczynku).
@@ -6822,15 +6835,20 @@ func _sway_lamps(delta: float) -> void:
 			continue
 		var a := float(s[1])
 		var v := float(s[2])
-		v += (-LAMP_SWAY_W * LAMP_SWAY_W * sin(a) - LAMP_SWAY_DAMP * v) * dt
-		a = clampf(a + v * dt, -LAMP_SWAY_MAX, LAMP_SWAY_MAX)
-		if absf(a) < 0.008 and absf(v) < 0.04:          # ok. 7 mm na dole lampy: spoczynek
+		var arm := _lamp_arm(lamp as Node2D)
+		var slow := 1.0 / sqrt(arm)
+		v += (-LAMP_SWAY_W * LAMP_SWAY_W / arm * sin(a) - LAMP_SWAY_DAMP * v) * dt
+		a = clampf(a + v * dt, -LAMP_SWAY_MAX * slow, LAMP_SWAY_MAX * slow)
+		if absf(a) * arm < 0.008 and absf(v) * arm < 0.04:          # ok. 7 mm na dole lampy: spoczynek
 			_lamp_sway.erase(id)
 			a = 0.0
 		else:
 			s[1] = a
 			s[2] = v
 		var piv := Level3D.px_to_m((lamp as Node2D).global_position)
+		if is_instance_valid(_lamp_cords):
+			piv = _lamp_cords.hook(id, piv)
+			_lamp_cords.swing(id, a)
 		var rot := Basis(Vector3(0.0, 0.0, 1.0), a)
 		var swing := func(n3: Node3D) -> void:
 			var off := n3.position - Vector3(piv.x, piv.y, n3.position.z)
@@ -8687,6 +8705,8 @@ const ITEM_SCALE := {
 	"scanner": 0.45, "tag": 0.6, "padlock": 0.4, "battery": 0.28, "tape": 0.4, "charger": 1.0,
 }
 const ITEM_BACK := ["shelf", "table", "chair", "locker", "cot", "stool", "board", "results_board", "workshop", "tools_wall", "rack"]
+const LAMP_MODEL_PX := 11.7                ## wysokość modelu `lamp` w skali 1 (`prep_items3d.py`)
+const ITEM_Z_DEF := -0.2                   ## m: głębia przedmiotu spoza `ITEM_BACK` i `ITEM_Z`
 ## Głębia (z, m) przedmiotów stojących między płaszczyzną gry a meblami: sejf (skrzynia patrolu) stoi tuż za graczem, poza ślizgowym
 ## światłem latarki przy samej płaszczyźnie, a niski nie ginie w głębi jak meble z ITEM_BACK.
 ## Generator (bryła 1,8 m w głąb) przodem ramy na −0,38 m: gracz staje przed nim, a nie w środku.
@@ -9209,7 +9229,7 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 			if apron != null:
 				apron.visible = false
 				hid.append(apron)
-		var zoff := -1.45 if ITEM_BACK.has(name) else (TRACK_ZC if name.begins_with("handcar") else float(ITEM_Z.get(name, -0.2)))
+		var zoff := -1.45 if ITEM_BACK.has(name) else (TRACK_ZC if name.begins_with("handcar") else float(ITEM_Z.get(name, ITEM_Z_DEF)))
 		if name == "lamp":                                     # klosz i oprawa tuż nad żarówką: z cieniem własnego światła kładłyby wielką czarną plamę na ścianę
 			for n in model.find_children("*", "MeshInstance3D", true, false):
 				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

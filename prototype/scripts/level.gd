@@ -18,7 +18,7 @@ extends Node2D
 ##   b  tło: beton (wnętrze)  w  tło: drewno (pnie, belki)
 ##   S  start  E  wyjście  T  Trzosek  W  Wołek  N  gniazdo  X  dom Stalkera  G  generator radiostacji
 ##   D  drezyna (stacja startowa; tor kończy się przy wyjściu E)
-##   n  tablica z odprawą (kryjówka)   l  lampa pod sufitem (kryjówka)   I  lampa misji do zestrzelenia (gaśnie, sypie szkłem)
+##   n  tablica z odprawą (kryjówka)   l  lampa pod sufitem (kryjówka)   I  lampa misji do zestrzelenia (gaśnie, sypie szkłem; `_lamp_pos`)
 ##   |  okno ze szkłem w ścianie (pionowy ciąg kafli; rama zatrzymuje ruch, szybę tłucze kula)   — przy RACKS=true i CABINET_SLOTS każde „g" to gablota
 ##   q  zamurowane przejście   %  deski / barykada   +  zardzewiała kratka wentylacji — od znacznika w górę do sufitu (breakable.gd)
 ##   :  pusty otwór — na starcie wolny, gracze zabijają go deskami jak rozbite `%` (barricade_spot.gd, DESTRUCTION_PLAN.md D2b)
@@ -1276,7 +1276,7 @@ func _spawn_entities() -> void:
 		var ml: Node2D = LAMP.new()                            # lampa misji do zestrzelenia (DESTRUCTION_PLAN.md D1)
 		ml.name = "MissionLamp%d" % (i + 1)
 		ml.shootable = true
-		ml.position = _hang_pos(found["I"][i], 0.0)
+		ml.position = _lamp_pos(found["I"][i])
 		add_child(ml)
 	var guns_at: Array = found["g"]
 	_gun_cab.clear()
@@ -1468,6 +1468,14 @@ func mission_lamp_at(col: int, row: int) -> Node2D:
 		if int((l as Node2D).position.x / TILE) == col and int((l as Node2D).position.y / TILE) == row:
 			return l
 	return null
+
+## Lampa misji ze znacznikiem niżej niż LAMP_CORD px pod stropem wisi na jego wysokości, na długim kablu (wysoka hala: światło ma być nad ludźmi,
+## nie pod dachem); wyżej — tuż pod stropem. Kabel rysuje widok 3D (`view3d.gd` `_build_lamp_cords`).
+const LAMP_CORD := 40.0
+
+func _lamp_pos(p: Vector2) -> Vector2:
+	var top := _hang_pos(p, 0.0)
+	return p - Vector2(0.0, TILE) if p.y - top.y > LAMP_CORD else top
 
 func _hang_pos(p: Vector2, body_h: float) -> Vector2:
 	var c := int(p.x / TILE)

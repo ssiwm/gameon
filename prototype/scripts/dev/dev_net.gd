@@ -1196,13 +1196,15 @@ func _mimic_net_step() -> void:
 	get_tree().quit()
 
 ## Test sieci zniszczeń (--destructionnet=N, tools/test_net_session.sh, DESTRUCTION_PLAN.md D0; mapa z1_m2): każdy peer co 0,25 s
-## wypisuje zmieniony stan zamurowanego przejścia (mapa, rozbite, HP, plamy z sumą kontrolną), deski w pustym otworze Opening1 (D2b), skrzyni
-## Crate1 (D1) i desek schowka (`pl=`, HP i dziury — ostrzał S1). Host po N s rozbija skrzynię, zabija otwór dwiema deskami, po 1 s rani ścianę
-## dwoma ciosami kilofa, strzela trzy kule w deski schowka i zestrzeliwuje środkową deskę otworu (S2: zostaje jeden pas), czeka na dwóch klientów, zapisuje migawkę (jak przebudzenie bossa) i rozbija ścianę, po 3 s wraca do migawki (wipe w walce
+## wypisuje zmieniony stan zamurowanego przejścia (mapa, rozbite, HP, plamy z sumą kontrolną), deski w zachodniej bramie pompowni NET_BOARDED
+## (wyważona na starcie, D2b i W4), skrzyni Crate1 (D1) i desek schowka (`pl=`, HP i dziury — ostrzał S1). Host po N s rozbija skrzynię, zabija bramę
+## dwiema deskami, po 1 s rani ścianę dwoma ciosami kilofa, strzela trzy kule w deski schowka i zestrzeliwuje górną z desek bramy (S2: zostaje jeden pas), czeka na dwóch klientów, zapisuje migawkę (jak przebudzenie bossa) i rozbija ścianę, po 3 s wraca do migawki (wipe w walce
 ## z bossem), po 3 s czyści wszystko (wipe, skrzynia wraca) i po 2 s kończy. Klient obecny od początku dostaje to przez RPC na żywo, dołączający
 ## po ciosach — z `send_walls_to`; klient kończy po końcowym wipe'ie (albo w lobby po utracie hosta).
-## `want`: mapa testu — 1.2 (ściana, skrzynia, lampa, okno, otwór), t_mine (stempel i strefa zawału, `--cavenet`) albo t_dig (strefy
+## `want`: mapa testu — 1.2 (ściana, skrzynia, lampa, okno, bramy), t_mine (stempel i strefa zawału, `--cavenet`) albo t_dig (strefy
 ## wydobycia D5, `--dignet`).
+const NET_BOARDED := "Door3"          ## zachodnia brama pompowni 1.2: wyważona na starcie, 4 kafle — miejsce barykady w teście sieci
+
 func _destruction_net(n: float, want := "z1_m2") -> void:
 	var role := "host" if "--host" in OS.get_cmdline_user_args() else "client"      # przed połączeniem klient też jest „serwerem”
 	var last := ""
@@ -1250,9 +1252,9 @@ func _destruction_sig() -> String:
 	if w != null and not w.is_queued_for_deletion():
 		var sp: PackedFloat32Array = w.splats
 		st += " hp=%d splats=%d/%s" % [roundi(float(w.hp)), sp.size() / 4, str(sp).md5_text().substr(0, 8)]
-	if not main.level.wall_def("Opening1").is_empty():
-		var ob: Node = main.level.get_node_or_null("Opening1")
-		st += " bar=%d:%d" % [main.level.boards_of("Opening1"), int(ob.call("band_mask")) if ob != null and not ob.is_queued_for_deletion() else 0]   # deski w otworze (D2b) i maska pasów (S2)
+	if not main.level.wall_def(NET_BOARDED).is_empty():
+		var ob: Node = main.level.get_node_or_null(NET_BOARDED)
+		st += " bar=%d:%d" % [main.level.boards_of(NET_BOARDED), int(ob.call("band_mask")) if ob != null and not ob.is_queued_for_deletion() else 0]   # deski w bramie (D2b) i maska pasów (S2)
 	var cr: Node = main.level.get_node_or_null("Crate1")
 	if cr != null:
 		st += " crate=%s" % ("gone" if bool(cr.get("exploded")) else "ok")
@@ -1311,7 +1313,7 @@ func _destruction_net_host() -> void:
 		win.shatter()                                                 # …i okno stłuczone (punkt kontrolny wstawia szybę)
 	main.level.add_planks(2)
 	for i in 2:
-		main.level.nail_board("Opening1")                                  # …i pusty otwór zabity dwiema deskami (wipe go otwiera, migawka zostawia)
+		main.level.nail_board(NET_BOARDED)                                 # …i zachodnią bramę pompowni zabitą dwiema deskami (wipe ją otwiera, migawka zostawia)
 	if not main.level.wall_def("Door1").is_empty():                        # W4: brama hali stacji wyważona kilofem i zabita jedną deską, wschodnia (wyważona
 		main.level.add_planks(3)                                           # na starcie) dwiema — dołączający dostaje wyważenie, przyczynę i barykadę
 		main.level.break_wall("Door1", "pick", 1)
@@ -1327,11 +1329,11 @@ func _destruction_net_host() -> void:
 		var rc: Rect2 = pl.call("hit_rect")
 		for i in 3:                                                  # trzy kule M-83 w deski schowka (S1): HP i przestrzeliny u wszystkich
 			Combat.apply(pl, Combat.make_info(Weapons.M83, Weapons.def(Weapons.M83).damage, Vector2(rc.get_center().x, rc.position.y + 10.0 + 12.0 * i), Vector2.RIGHT, 1, "bullet"))
-	var ob: Node2D = main.level.get_node_or_null("Opening1")
+	var ob: Node2D = main.level.get_node_or_null(NET_BOARDED)
 	if ob != null:
-		var feet: Vector2 = main.level.wall_def("Opening1")["pos"]
-		for i in 12:                                                 # kule M-83 w środkową deskę barykady, aż odpadnie (S2): u wszystkich jeden pas
-			if float(ob.bands[1]) <= 0.0:
+		var feet: Vector2 = main.level.wall_def(NET_BOARDED)["pos"]
+		for i in 12:                                                 # kule M-83 w górną z dwóch desek barykady, aż odpadnie (S2): u wszystkich jeden pas
+			if float(ob.bands[2]) <= 0.0:
 				break
 			Combat.apply(ob, Combat.make_info(Weapons.M83, Weapons.def(Weapons.M83).damage, Vector2(feet.x, feet.y - 24.0), Vector2.RIGHT, 1, "bullet"))
 	var t0 := Time.get_ticks_msec()

@@ -1277,13 +1277,34 @@ func _chase(target: Node2D, speed: float, delta: float) -> void:
 		var room: Vector2 = _beh.spacing()
 		want = clampf(want + _separation(speed, room.x), -speed * room.y, speed * room.y)
 	velocity.x = want
-	if not is_on_floor() or not _def["leap"]:
+	if not is_on_floor():
+		return
+	if not _def["leap"]:
+		if want != 0.0 and is_on_wall() and signf(get_wall_normal().x) == -signf(want) and _low_step(signf(want)):
+			velocity.y = STEP_HOP_V                    # próg o kafel na drodze na wprost: jak na trasie z grafu (`_is_step`)
 		return
 	if is_on_wall() and signf(get_wall_normal().x) == -signf(d.x):      # ściana między nim a celem, nie za plecami
 		if _beh.take_off():
 			velocity.y = -230.0
 	elif _beh.step_ahead(want):
 		velocity.y = STEP_HOP_V
+
+## Czy oparty o coś po stronie `dir` stoi przed progiem mapy o jeden kafel: tuż przed stopami jest bryła, a ciało podniesione o STEP_MAX_RISE
+## i przesunięte nad próg się mieści. Do 1.7.1149 kto nie skacze (Wołek, Rzeźnik), ten w pościgu na wprost pchał taki próg bez końca, bo przeskok
+## miała tylko trasa z grafu. Skrzynia i beczka to nie próg (`Layers.WALL` ich nie widzi): dalej się je pcha albo rozbija.
+func _low_step(dir: float) -> bool:
+	var body: Vector2 = _def["size"]
+	var space := get_world_2d().direct_space_state
+	var foot := global_position + Vector2(0.0, -8.0)
+	if space.intersect_ray(PhysicsRayQueryParameters2D.create(foot, foot + Vector2(dir * (body.x * 0.5 + 4.0), 0.0), Layers.WALL)).is_empty():
+		return false
+	var sh := RectangleShape2D.new()
+	sh.size = body - Vector2.ONE
+	var q := PhysicsShapeQueryParameters2D.new()
+	q.shape = sh
+	q.collision_mask = Layers.WALL
+	q.transform = Transform2D(0.0, global_position + Vector2(dir * 6.0, -STEP_MAX_RISE - body.y * 0.5))
+	return space.intersect_shape(q, 1).is_empty()
 
 func _separation(speed: float, gap := 9.0) -> float:
 	var push := 0.0

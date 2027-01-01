@@ -491,7 +491,7 @@ grep -a -q "\[MIMIC-NET\] client downed=true hint=true grabbed=true" "$LOG/mdown
 grep -a -q "\[MIMIC-NET\] host grabs=1 cause=revive" "$LOG/mdown_host.log" && ok "host: demaskacja przy podnoszeniu i chwyt" || fail "host: $(grep -a "\[MIMIC-NET\]" "$LOG/mdown_host.log")"
 
 echo "== zniszczenia =="
-# host: po 10 s rozbija skrzynię Crate1, tłucze lampę MissionLamp1 i okno Window1, zabija pusty otwór Opening1 dwiema deskami (SC), po 1 s dwa ciosy kilofem i środkowa deska otworu zestrzelona do jednego pasa (S1), gdy są obaj
+# host: po 10 s rozbija skrzynię Crate1, tłucze lampę MissionLamp1 i okno Window1, zabija zachodnią bramę pompowni Door3 (wyważona na starcie) dwiema deskami (SC), po 1 s dwa ciosy kilofem i górna z tych desek zestrzelona, zostaje jeden pas (S1), gdy są obaj
 # klienci — migawka i rozbicie (S2), +3 s powrót do migawki (S1 z zapaloną lampą i całym oknem), +3 s wipe (S0, ściana i skrzynia całe,
 # lampa świeci, szyba cała), +2 s koniec. Klient A od początku, klient B dołącza dopiero po ciosach — plamy, HP, rozbitą skrzynię,
 # stłuczoną lampę i okno dostaje z `send_walls_to`.
@@ -515,14 +515,14 @@ drnet() { grep -a "\[DESTRUCTION-NET\] $1 map=z1_m2 " "$2" | grep -a -o " dr=[^ 
 H=$(dnet host "$LOG/dnet_host.log")
 IFS=';' read -r S0 SC S1 S2 S3 S4 _ <<<"$H"
 S0X="${S0% bar=0:0 crate=ok lamp=lit win=ok}"        # stan bez desek, skrzyni, lampy i okna (`bar=desek:maska pasów`, S2)
-HW="${S0X#opened=\[Opening1\] }"                     # sama ściana; na starcie wolny jest tylko pusty otwór
-if [ "$S0X" = "$S0" ] || [ "$HW" = "$S0X" ] || [ "$SC" != "opened=[] $HW bar=2:6 crate=gone lamp=out win=out" ] \
-		|| [ "${S1#*splats=2/}" = "$S1" ] || [ "${S1% bar=1:4 crate=gone lamp=out win=out}" = "$S1" ] \
-		|| [ "$S2" != "opened=[BrickWall1] bar=1:4 crate=gone lamp=out win=out" ] \
+HW="${S0X#opened=\[\] }"                             # sama ściana; drzwi wyważonych na starcie lista nie pokazuje (są w `dr=`)
+if [ "$S0X" = "$S0" ] || [ "$HW" = "$S0X" ] || [ "$SC" != "opened=[] $HW bar=2:12 crate=gone lamp=out win=out" ] \
+		|| [ "${S1#*splats=2/}" = "$S1" ] || [ "${S1% bar=1:8 crate=gone lamp=out win=out}" = "$S1" ] \
+		|| [ "$S2" != "opened=[BrickWall1] bar=1:8 crate=gone lamp=out win=out" ] \
 		|| [ "$S3" != "${S1% lamp=out win=out} lamp=lit win=ok" ] || [ "$S4" != "$S0" ]; then
 	fail "host: zły przebieg ($H)"
 else
-	ok "host: cała → skrzynia rozbita, lampa i okno stłuczone, otwór zabity dwiema deskami → ranna, środkowa deska zestrzelona (jeden pas) → rozbita → ranna, lampa świeci, szyba cała (migawka) → cała ze skrzynią (wipe)"
+	ok "host: cała → skrzynia rozbita, lampa i okno stłuczone, brama pompowni zabita dwiema deskami → ranna, jedna z desek zestrzelona (jeden pas) → rozbita → ranna, lampa świeci, szyba cała (migawka) → cała ze skrzynią (wipe)"
 	A=$(dnet client "$LOG/dnet_a.log")
 	[ "$A" = "$H" ] && ok "klient od początku: te same plamy, HP, rozbicie, skrzynia, migawka i wipe co host" || fail "klient A: $A (host: $H)"
 	B=$(dnet client "$LOG/dnet_b.log")
@@ -541,14 +541,16 @@ else
 	PB=$(pnet client "$LOG/dnet_b.log")
 	[ "$PB" = "$P1;$P2;" ] && ok "dołączający: przestrzeliny desek z synchronizacji (osobno od plam), potem wipe jak u hosta" || fail "klient B deski: $PB (host: $PH)"
 fi
-# drzwi budynków (W4): hala stacji — zachodnia brama wyważona kilofem i zabita deską, wschodnia (wyważona na starcie) dwiema → migawka je trzyma
-# → wipe: zachodnia znów zamknięta, wschodnia wolna; u klienta to samo na żywo, u dołączającego wyważenie z przyczyną i barykady z `send_walls_to`
+# drzwi budynków (W4): hala stacji — zachodnia brama wyważona kilofem i zabita deską, wschodnia (wyważona na starcie) dwiema; zachodnia pompowni
+# dwiema, z których jedna zaraz odpada → migawka je trzyma → wipe: pierwsza znów zamknięta, pozostałe wolne; u klienta to samo na żywo,
+# u dołączającego wyważenie z przyczyną i barykady z `send_walls_to`
 DH=$(drnet host "$LOG/dnet_host.log")
-IFS=';' read -r D0 D1 D2 _ <<<"$DH"
-if [ "$D0" != " dr=Door1:c,Door2:o,Door3:c,Door4:o,Door5:c" ] || [ "$D1" != " dr=Door1:p1pick,Door2:p2,Door3:c,Door4:o,Door5:c" ] || [ "$DH" != "$D0;$D1;$D0;" ]; then
+IFS=';' read -r D0 DN D1 _ <<<"$DH"
+if [ "$D0" != " dr=Door1:c,Door2:o,Door3:o,Door4:c,Door5:c" ] || [ "$DN" != " dr=Door1:p1pick,Door2:p2,Door3:p2,Door4:c,Door5:c" ] \
+		|| [ "$D1" != " dr=Door1:p1pick,Door2:p2,Door3:p1,Door4:c,Door5:c" ] || [ "$DH" != "$D0;$DN;$D1;$D0;" ]; then
 	fail "host: drzwi — zły przebieg ($DH)"
 else
-	ok "host: brama wyważona kilofem i zabita deską, wyważona na starcie dwiema → migawka → wipe ($DH)"
+	ok "host: brama wyważona kilofem i zabita deską, dwie wyważone na starcie — dwiema (jedna z desek zestrzelona) → migawka → wipe ($DH)"
 	DA=$(drnet client "$LOG/dnet_a.log")
 	[ "$DA" = "$DH" ] && ok "klient od początku: te same drzwi i barykady w nich co host" || fail "klient A drzwi: $DA (host: $DH)"
 	DB=$(drnet client "$LOG/dnet_b.log")
@@ -564,15 +566,15 @@ HOST=$!
 sleep 3
 godot --headless --path . -- --join=127.0.0.1 --port=8970 --cavenet=0 --autoquit=50 >"$LOG/cnet_a.log" 2>&1 &
 CA=$!
-for _ in $(seq 120); do grep -a -q "\[DESTRUCTION-NET\] host map=t_mine opened=\[\] sup=down" "$LOG/cnet_host.log" && break; sleep 0.25; done
+for _ in $(seq 120); do grep -a -q "\[DESTRUCTION-NET\] host map=t_mine opened=\[Opening1\] sup=down" "$LOG/cnet_host.log" && break; sleep 0.25; done
 godot --headless --path . -- --join=127.0.0.1 --port=8970 --cavenet=0 --autoquit=40 >"$LOG/cnet_b.log" 2>&1 &
 CB=$!
 wait $CB $CA $HOST
 cnet() { grep -a "\[DESTRUCTION-NET\] $1 map=t_mine " "$2" | sed "s/.*\] $1 map=t_mine //" | tr '\n' ';'; }
 H=$(cnet host "$LOG/cnet_host.log")
-CS0="opened=[Rubble1] sup=ok"
-CSS="opened=[Rubble1] sup=down"
-CSV="opened=[] sup=down"
+CS0="opened=[Opening1,Rubble1] sup=ok"               # pusty otwór `:` tej mapy jest wolny przez cały test
+CSS="opened=[Opening1,Rubble1] sup=down"
+CSV="opened=[Opening1] sup=down"
 if [ "$H" != "$CS0;$CSS;$CSV;$CS0;$CSV;$CS0;" ]; then
 	fail "host: zły przebieg zawału ($H)"
 else

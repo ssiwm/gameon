@@ -148,7 +148,7 @@ jobs:
           ! grep -a "SCRIPT ERROR" rangetest.log
       - name: Wrogowie i hałas (--enemytest)
         run: |
-          godot --headless --path prototype -- --host --enemytest --autoquit=300 2>&1 | tee enemytest.log
+          godot --headless --path prototype -- --host --enemytest --autoquit=420 2>&1 | tee enemytest.log
           grep -a "\[ENEMY-TEST\] ==== PASS" enemytest.log
       - name: Pętla misji i dziennik sesji (--missiontest, --sessionlog)
         run: |

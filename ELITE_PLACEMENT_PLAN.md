@@ -38,10 +38,19 @@ Kontynuacja `ENEMY_PLAN.md` F4. Elity są w kodzie od 1.7.253–1.7.261, ale gra
 - Nie zadaje obrażeń, więc wprowadza pierwszą elitę bez kary. Cicha droga konarami ma zostać.
 
 ### E2 — Rzeźnik na 1.2
-- Znacznik `U`, kolumna 228, rząd 25: zastępuje Wołka na parterze pompowni, więc liczba wrogów się nie zmienia.
-- Parter ma prawie 30 kafli rozbiegu, a platforma i piętro z generatorem dają półkę bezpieczną przed szarżą.
-- 2 beczki `o`: kolumny 224 i 233 (wybuch 70 obrażeń bez pancerza, promień 64 px).
+- Znacznik `U`, kolumna 235 (do 1.7.1149: 228), rząd 25: zastępuje Wołka na parterze pompowni, więc liczba wrogów się nie zmienia.
 - Daleko od domu Stalkera i zamurowanej skrytki w hali.
+- 2 beczki `o`: kolumny 220 i 233 (wybuch 70 obrażeń bez pancerza, promień 64 px).
+- **Arena (od 1.7.1150, decyzja autora 2027-01-01).** Do 1.7.1149 pompownia miała dwie kondygnacje. Pod kładką przy bramie (2 kafle nad podłogą)
+  Rzeźnik szedł zgięty, pod stropem piętra (3 kafle) brakowało miejsca na zamach znad głowy (3,6 kafla), a piętro z generatorem 3 było półką
+  poza jego zasięgiem. Teraz to jedna wysoka hala:
+  - tor szarży w kolumnach 223–239 nie ma nad sobą nic niskiego; daszek zostaje tylko nad wejściem (217–219), wisi pod nim Skoczek,
+  - na obu końcach toru stoi cokół wysoki na kafel: fundament pompy (221–222) i generatora 3 (240–242). Szarża o niego staje i ogłusza Rzeźnika
+    na 1,6 s, pieszo na niego wchodzi, a gracz wskakuje,
+  - jedna beczka czeka za zachodnim cokołem, druga dwa kafle od śpiącego, a skrzynia pośrodku,
+  - trzy lampy misji na długich kablach oświetlają cały tor; można je zestrzelić,
+  - zachodnia brama jest wyważona, a wschodnia metalowa i zamknięta (kilof albo granat; zza cokołu nie ma rozbiegu na szarżę).
+- Koszt hali na RTX 3080 w 1440p, ten sam kadr na starej i nowej mapie: +0,6 ms GPU (6,2 → 6,8 ms).
 
 ### E3 — po playteście
 - Strojenie F4f według zdarzeń `elite` i decyzja o Dyrektorze według `mission_end.director`.

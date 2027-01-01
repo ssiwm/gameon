@@ -387,6 +387,7 @@ func _check_shell(map_id: String, rows: Array, front: Array, skip: Array, digs: 
 		var r1 := roundi(-(it["clip"] as Vector4).z / Level3D.T)
 		var below := String(rows[r1]).substr(c, 1)
 		_check(Shell3D.in_shell(c, r1) and not below in "O~m", "%s %s x %.1f: nie stoi na płycie przekroju ('%s')" % [map_id, it["kind"], x, below])
+		_check(map_id != "z1_m2" or c < 216 or c > 246, "1.2 pompownia: %s w kol. %d zasłania arenę Rzeźnika" % [it["kind"], c])
 		_check(float(it["z"]) + 0.45 < Shell3D.SHELL_Z, "%s %s x %.1f: kołnierz wystaje przed przekrój" % [map_id, it["kind"], x])
 		if bool(it["big"]):
 			for rx: float in ribs:
@@ -517,19 +518,23 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 		_check_building(rows, "1.2 hala stacji", 66, 100, 18, 26, ["-1:gate", "1:gate", "-1:window", "1:window"])
 		_check_rail_occluders(rows, "1.2 hala stacji", 66, 21)
 		_check_cut_cols(rows, "1.2")
-		# pompownia: bramy parteru po obu stronach, strop piętra (wiersz 22) jako płyta 0,25 m z żebrami zamiast pudeł kafli 1,31 m, z otworem
-		# do wskoczenia na piętro (kol. 217–222) bez płyty
+		# pompownia: bramy parteru po obu stronach i jedna wysoka hala (od 1.7.1150 bez piętra): zadaszenie nad zachodnim wejściem (wiersz 21,
+		# kol. 217–219) to płyta 0,25 m z żebrami zamiast pudeł kafli 1,31 m, nad torem szarży nic nie wisi
 		_check_building(rows, "1.2 pompownia", 216, 246, 16, 26, ["-1:gate", "1:gate"])
-		_check(Shell3D.bld_cells.has(Vector2i(230, 22)) and not Shell3D.bld_cells.has(Vector2i(219, 22)), "1.2 pompownia: kafle stropu piętra z pudłem albo otwór zamurowany")
+		_check(Shell3D.bld_cells.has(Vector2i(218, 21)) and not Shell3D.bld_cells.has(Vector2i(230, 21)), "1.2 pompownia: kafle zadaszenia z pudłem albo płyta nad torem szarży")
 		for bb: Dictionary in Shell3D.buildings:
 			if int(bb["c0"]) == 216:
+				var bp := Building3D.parts(bb, rows)
 				var fl := 0
-				for xf: Transform3D in Building3D.parts(bb, rows)["slab"]:
+				for xf: Transform3D in bp["slab"]:
 					var a2 := _box_aabb(xf)
-					if is_equal_approx(a2.end.y, -22.0 * Level3D.T) and absf(a2.size.y - Building3D.SLAB) < 0.001:
+					if is_equal_approx(a2.end.y, -21.0 * Level3D.T) and absf(a2.size.y - Building3D.SLAB) < 0.001:
 						fl += 1
-						_check(a2.position.x >= 223.0 * Level3D.T - 0.001, "1.2 pompownia: płyta stropu nad otworem (x %.2f)" % a2.position.x)
-				_check(fl == 1, "1.2 pompownia: %d płyt stropu piętra" % fl)
+						_check(absf(a2.end.x - 220.0 * Level3D.T) < 0.001, "1.2 pompownia: płyta zadaszenia do x %.2f m" % a2.end.x)
+				_check(fl == 1, "1.2 pompownia: %d płyt zadaszenia" % fl)
+				_check_plinths(bb, bp, "1.2 pompownia", [[221, 222], [240, 242]])
+			else:
+				_check((bb["plinths"] as Array).is_empty(), "1.2: budynek od kol. %d z cokołami, których nie ma w mapie (%s)" % [int(bb["c0"]), bb["plinths"]])
 	if map_id == "z1_m3":
 		_check(not Shell3D.shell_walls.has(Vector2i(37, 29)), "1.3: ściana wejścia zasłania kratkę piwniczki")
 		_check(Shell3D.shell_facades.is_empty(), "1.3: fasada z kafli przy budynku 3D (%s)" % [Shell3D.shell_facades])
@@ -1092,7 +1097,7 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 	var rm := (r0 + r1) / 2
 	for xf: Transform3D in p["col"]:
 		var sz := xf.basis.get_scale()
-		if sz.y < T or xf.origin.x <= float(c0 + 1) * T or xf.origin.x >= float(c1) * T or xf.origin.z > 0.0:
+		if sz.y < 1.5 * T or xf.origin.x <= float(c0 + 1) * T or xf.origin.x >= float(c1) * T or xf.origin.z > 0.0:      # cokół maszyny ma kafel i nic nad sobą nie zasłania
 			continue
 		tall += 1
 		var k := Vector2i(roundi(xf.origin.x / T) - 1, rm)     # dekal na dwa kafle, którego środek wypada na słupie
@@ -1185,6 +1190,41 @@ func _check_shed(rows: Array, name: String, c0: int, c1: int, r0: int, r1: int) 
 	_check(posts >= 2, "%s: %d słupów w hali" % [name, posts])
 
 ## Pudło 1×1×1 przekształcone przez `xf` (osiowe) jako AABB.
+## Cokoły maszyn w hali (`Shell3D._plan_building` "plinths", `Building3D._pedestal`): bez pudła kafla (sięga 1,1 m przed oś gry i z kamery był
+## czarną dziurą), wierzch i boki dokładnie na kaflach, po których chodzi symulacja, przód przed postaciami, ale za światłem latarki (jej źródło
+## stoi 0,5 m przed wylotem lufy, `view3d.gd` `_sync_lights`), pas ostrzegawczy na przodzie i na obu bokach.
+func _check_plinths(b: Dictionary, p: Dictionary, name: String, want: Array) -> void:
+	const TORCH_Z := 0.5
+	var T := Level3D.T
+	_check(str(b["plinths"]) == str(want), "%s: cokoły %s zamiast %s" % [name, b["plinths"], want])
+	var y1 := -float(int(b["r1"]) - 1) * T
+	for w: Array in want:
+		for c in range(int(w[0]), int(w[1]) + 1):
+			_check(Shell3D.bld_cells.has(Vector2i(c, int(b["r1"]) - 1)), "%s: cokół kol. %d z pudłem kafla" % [name, c])
+		var xa := float(int(w[0])) * T
+		var xb := float(int(w[1]) + 1) * T
+		var body := 0
+		for xf: Transform3D in p["col"]:
+			var a := _box_aabb(xf)
+			if absf(a.position.x - xa) < 0.001 and absf(a.end.x - xb) < 0.001 and absf(a.end.y - y1) < 0.001:
+				body += 1
+				_check(a.end.z > 0.3 and a.end.z < TORCH_Z, "%s: przód cokołu %s na z %.2f — poza światłem latarki" % [name, w, a.end.z])
+				_check(a.position.z < -2.0 and a.position.y < y1 - T, "%s: cokół %s nie dochodzi do ściany albo posadzki" % [name, w])
+		_check(body == 1, "%s: %d brył cokołu %s" % [name, body, w])
+		var tape := {"przód": 0, "lewy": 0, "prawy": 0}
+		for key: String in ["dyel", "dblk"]:
+			for xf: Transform3D in p[key]:
+				var a := _box_aabb(xf)
+				if a.end.y > y1 or a.position.y < y1 - 0.5 * T:
+					continue
+				tape["przód"] += int(a.position.x > xa - 0.001 and a.end.x < xb + 0.001 and a.position.z > 0.3)
+				tape["lewy"] += int(absf(a.end.x - xa) < 0.001)
+				tape["prawy"] += int(absf(a.position.x - xb) < 0.001)
+		_check(int(tape["przód"]) >= 8 and int(tape["lewy"]) >= 4 and int(tape["prawy"]) >= 4, "%s: cokół %s bez pasa ostrzegawczego (%s)" % [name, w, tape])
+	for s: Vector4 in Shell3D.bld_col_spans:                     # napisy na ścianie nad cokołem zostają
+		for w: Array in want:
+			_check(absf(s.x - float(int(w[0])) * T) > 0.001, "%s: cokół %s zasłania napisy na ścianie" % [name, w])
+
 func _box_aabb(xf: Transform3D) -> AABB:
 	var s := xf.basis.get_scale()
 	return AABB(xf.origin - s * 0.5, s)

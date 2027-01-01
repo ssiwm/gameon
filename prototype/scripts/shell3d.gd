@@ -380,6 +380,16 @@ static func _plan_building(e: Dictionary, rows: Array) -> void:
 			for c in range(c0 + 1, c1):
 				if Level3D._ch(rows, c, fr) in BLD_CH:
 					bld_cells[Vector2i(c, fr)] = true
+	# cokoły pod maszyny: lite kafle na podłodze w środku budynku, z wolnym miejscem nad sobą (pompownia 1.2) — też bez pudła kafla
+	var plinths: Array = []                                     # [pierwsza i ostatnia kolumna]
+	for c in range(c0 + 1, c1):
+		if Level3D._ch(rows, c, r1 - 1) in BLD_CH and not Level3D._ch(rows, c, r1 - 2) in BLD_CH:
+			bld_cells[Vector2i(c, r1 - 1)] = true
+			if not plinths.is_empty() and int(plinths[-1][1]) == c - 1:
+				plinths[-1][1] = c
+			else:
+				plinths.append([c, c])
+	bld["plinths"] = plinths
 	buildings.append(bld)
 
 ## Otwory kolumny wejścia → `shell_facades`: ciąg wierszy bez muru nad podłogą pasa to drzwi (do 2 kafli) albo brama (wyżej),

@@ -76,6 +76,12 @@ func run(m: Node2D) -> void:
 			await _test_priest_headroom()
 			_finish()
 			return
+		if arg == "--enemyonly=arena":                # próg o kafel w pościgu i arena Rzeźnika w pompowni (ok. 1 min)
+			await _test_butcher_pit()
+			await _test_low_step()
+			await _test_butcher_arena()
+			_finish()
+			return
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
 			if arg.ends_with("death"):
 				await _test_death_voice()
@@ -130,6 +136,8 @@ func run(m: Node2D) -> void:
 	await _test_butcher_etap2()
 	await _test_butcher_etap3()
 	await _test_butcher_pit()
+	await _test_low_step()
+	await _test_butcher_arena()
 	await _test_butcher_grates()
 	await _test_wolek_shaft()
 	await _test_elite_placement()
@@ -3384,18 +3392,150 @@ func _test_butcher_pit() -> void:
 		return "=-".contains((m2[r] as String)[c])
 	var nav := Nav.new()
 	nav.build((m2[0] as String).length(), m2.size(), solid, plat)
-	var home := Vector2(3656.0, 416.0)
+	var home := Vector2(3768.0, 416.0)                      # kol. 235, środek toru szarży (1.7.1150)
 	var u := _spawn("rzeznik", Vector2(FAR_X + 31500.0, -15000.0))
 	var w := _spawn("wolek", Vector2(FAR_X + 31800.0, -15000.0))
 	u.set_physics_process(false)
 	w.set_physics_process(false)
 	await get_tree().physics_frame
 	check("Rzeźnik/szyb: z kratownicy w szybie (kol. 208) nie dojdzie pieszo do domu", not u._beh.walk_ok(nav, Vector2(3336.0, 448.0), home))
-	check("Rzeźnik/szyb: z parteru pompowni dojdzie pieszo do domu, więc nie wyskakuje na półkę", u._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
+	check("Rzeźnik/szyb: z wejścia do pompowni dojdzie pieszo do domu przez zachodni cokół, więc nie wyskakuje na półkę", u._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
 	check("Rzeźnik/szyb: wyskok mają Rzeźnik i Wołek (od 1.7.833), Trzosek skacze sam", bool(EnemyDefs.DEFS["rzeznik"]["climbs_out"]) and bool(EnemyDefs.DEFS["wolek"].get("climbs_out", false)) and not EnemyDefs.DEFS["trzosek"].has("climbs_out"))
-	check("Wołek/szyb: z parteru pompowni dojdzie pieszo na miejsce Rzeźnika, więc półka chroni gracza i przed nim", w._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
+	check("Wołek/szyb: z wejścia do pompowni dojdzie pieszo na miejsce Rzeźnika, więc półka chroni gracza i przed nim", w._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
 	for n in [u, w]:
 		n.queue_free()
+	await get_tree().physics_frame
+
+## Próg o kafel w pościgu na wprost (enemy.gd `_low_step`, 1.7.1150): kto nie skacze, przeskakuje próg mapy, a nie pcha go bez końca. Skrzynia i beczka
+## to nie próg, mur na dwa kafle i próg pod niskim stropem też nie. Na własnej geometrii, w obie strony, każdy rodzaj bez skoku, który chodzi po ziemi.
+func _test_low_step() -> void:
+	var y := -17000.0
+	var x0 := FAR_X + 33000.0
+	var keep: Vector2 = player.global_position
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	var strip := _floor(x0 - 200.0, x0 + 1400.0, y)
+	var step := _block(Vector2(x0 + 104.0, y - 8.0), Vector2(48.0, 16.0))       # cokół jak w pompowni: 3 kafle na 1
+	var wall := _block(Vector2(x0 + 408.0, y - 16.0), Vector2(16.0, 32.0))      # mur na dwa kafle
+	var low := _block(Vector2(x0 + 608.0, y - 8.0), Vector2(16.0, 16.0))        # próg, nad którym brakuje miejsca na ciało
+	var roof := _block(Vector2(x0 + 608.0, y - 40.0), Vector2(48.0, 16.0))
+	var prop: RigidBody2D = PROP_SCRIPT.new()
+	prop.kind = "barrel"
+	level.add_child(prop)
+	prop.global_position = Vector2(x0 + 800.0, y)
+	prop.freeze = true
+	for i in 3:
+		await get_tree().physics_frame
+	var kinds: Array = EnemyDefs.DEFS.keys().filter(func(k: String) -> bool: return not bool(EnemyDefs.DEFS[k]["leap"]) and k != "cma" and k != "lupacz")
+	check("próg/dane: bez skoku chodzą po ziemi Wołek, Podsłuchacz, Kapłan i Rzeźnik (%s)" % ", ".join(kinds), ["wolek", "podsluchacz", "kaplan", "rzeznik"].all(func(k: String) -> bool: return kinds.has(k)))
+	for k: String in kinds:
+		var e := _spawn(k, Vector2(x0, y))
+		e.set_physics_process(false)
+		var half: float = (EnemyDefs.DEFS[k]["size"] as Vector2).x * 0.5
+		var seen := []
+		for spot: Array in [[x0 + 80.0 - half - 1.0, 1.0], [x0 + 128.0 + half + 1.0, -1.0], [x0 + 400.0 - half - 1.0, 1.0], [x0 + 600.0 - half - 1.0, 1.0],
+				[prop.global_position.x - 7.0 - half - 1.0, 1.0], [x0, 1.0]]:
+			e.global_position = Vector2(float(spot[0]), y)
+			seen.append(bool(e._low_step(float(spot[1]))))
+		check("próg/%s: przeskakuje kafel z obu stron; mur na dwa kafle, próg pod niskim stropem, beczka i pusta podłoga to nie próg" % k, seen == [true, true, false, false, false, false], str(seen))
+		e.queue_free()
+	# pościg na żywo: gracz na podłodze za cokołem, wróg go widzi — dawniej stał przed cokołem i go pchał. Podsłuchacz nie goni, a Kapłan staje
+	# dalej od gracza, już na cokole, więc liczy się wejście na niego całym środkiem ciała.
+	for k: String in kinds:
+		if float(EnemyDefs.DEFS[k]["speed"]) <= 0.0:
+			continue
+		for dir: float in [1.0, -1.0]:
+			var e := _spawn(k, Vector2(x0 + 104.0 - dir * 90.0, y))
+			player.global_position = Vector2(x0 + 104.0 + dir * 100.0, y)
+			await get_tree().physics_frame
+			e.omniscient = true
+			e.active = true
+			if e._beh.get("charge_cd") != null:
+				e._beh.charge_cd = 99.0
+			var t := 0.0
+			var top := y
+			while t < 4.0 and (e.global_position.x - (x0 + 104.0)) * dir < 10.0:
+				await get_tree().physics_frame
+				t += get_physics_process_delta_time()
+				player._invuln = 99.0
+				top = minf(top, e.global_position.y)
+			check("próg/%s: w pościgu na wprost wchodzi na cokół i idzie dalej w %s" % [k, "prawo" if dir > 0.0 else "lewo"],
+				(e.global_position.x - (x0 + 104.0)) * dir >= (-15.0 if k == "kaplan" else 10.0) and top < y - 15.0,
+				"%.1f s, %.0f px za środkiem cokołu, najwyżej %.0f px nad podłogą" % [t, (e.global_position.x - (x0 + 104.0)) * dir, y - top])
+			e.queue_free()
+			await get_tree().physics_frame
+	for n in [strip, step, wall, low, roof, prop]:
+		n.queue_free()
+	player._invuln = 0.0
+	player.global_position = keep
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Arena Rzeźnika w pompowni 1.2 (ELITE_PLACEMENT_PLAN.md E2, 1.7.1150): nad torem szarży nie ma nic, pod czym musiałby się schylać — ani kafli, ani lamp,
+## a zamach tasakiem mieści się nad nim cały; cokół zatrzymuje szarżę i ogłusza, zamiast go ranić; przez cokół przechodzi do gracza na drugą stronę.
+func _test_butcher_arena() -> void:
+	var M2 := load("res://scripts/maps/z1_m2.gd")
+	var rows: Array = M2.MAP
+	var need := 58.0                                        # tasak nad głową (cleave)
+	var bad: Array = []
+	for c in range(223, 240):
+		var free := 0
+		while free < 9 and not "#CM~misO=-".contains((rows[25 - free] as String)[c]):
+			free += 1
+		if free * 16.0 < need:
+			bad.append([c, free])
+	check("arena: nad torem szarży (kol. 223–239) wszędzie mieści się zamach tasakiem (%.0f px)" % need, bad.is_empty(), str(bad))
+	var low_lamps: Array = []
+	for r in range(17, 26):
+		for c in range(223, 240):
+			if (rows[r] as String)[c] == "I" and (26 - r) * 16.0 < need:
+				low_lamps.append([c, r])
+	check("arena: lampy nad torem wiszą wyżej niż zamach", low_lamps.is_empty(), str(low_lamps))
+	check("arena: cokoły wysokie na kafel po obu stronach toru, na wschodnim generator", ["C", "C"] == [(rows[25] as String)[221], (rows[25] as String)[222]]
+		and ["C", "C", "C"] == [(rows[25] as String)[240], (rows[25] as String)[241], (rows[25] as String)[242]] and (rows[24] as String)[241] == "G" and (rows[24] as String)[221] == "b")
+	var sl := _m2_slice(222, 12)
+	var geo: StaticBody2D = sl["geo"]
+	var grates: StaticBody2D = sl["grates"]
+	var spot: Callable = sl["spot"]
+	var nav_before = level.nav
+	var orig := player.global_position
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	# szarża w cokół: zderzenie i ogłuszenie przy jego licu
+	for dir: float in [1.0, -1.0]:
+		var br := _spawn("rzeznik", spot.call(232, 25))
+		br.active = true
+		br._sp = 2
+		br._beh.sp_dir = dir
+		br._beh.sp_t = 1.4
+		br._beh.charge_hit = true
+		var face: float = (spot.call(240, 25) as Vector2).x - 8.0 if dir > 0.0 else (spot.call(222, 25) as Vector2).x + 8.0
+		var crashed := false
+		for i in 120:
+			await get_tree().physics_frame
+			if br._sp == 4:
+				crashed = true
+				break
+		check("arena: szarża w %s kończy się na cokole i ogłusza Rzeźnika" % ("prawo" if dir > 0.0 else "lewo"), crashed and absf(absf(face - br.global_position.x) - 10.0) < 8.0,
+			"sp=%d, %.1f px od lica cokołu" % [br._sp, absf(face - br.global_position.x)])
+		br.queue_free()
+		await get_tree().physics_frame
+	# pościg: przez wschodni cokół do gracza przy bramie (bije go już z cokołu, kafel wyżej) i z powrotem na tor
+	for case: Array in [[[235, 25], [244, 25], "na wschodni cokół do gracza przy bramie"], [[244, 25], [232, 25], "od bramy przez cokół z powrotem na tor"]]:
+		var to: Vector2 = spot.call(case[1][0], case[1][1])
+		var res: Array = await _slice_chase("rzeznik", spot.call(case[0][0], case[0][1]), to, 5.0)
+		var gap := (res[2] as Vector2) - to
+		var at: Vector2i = sl["tile"].call(res[2])
+		check("arena: Rzeźnik idzie %s i ma go w zasięgu (w 5 s)" % case[2], absf(gap.x) < 34.0 and absf(gap.y) < 17.0,
+			"%.1f s, %.0f px od gracza, stoi na (%d, %d) 1.2" % [res[1], gap.length(), at.x, at.y])
+	level.nav = nav_before
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+	geo.queue_free()
+	grates.queue_free()
 	await get_tree().physics_frame
 
 ## Rzeźnik na kratach szybu przy pompowni 1.2 (playtest 2026-11-18: stał na skraju kraty, a gracz był poziom niżej). Kawałek 1.2 (kol. 190–214,
@@ -3616,7 +3756,7 @@ func _test_elite_placement() -> void:
 				if (rows[r] as String)[c] == ch:
 					out.append([c, r])
 		return out
-	check("elity/mapy: Kapłan tylko w jaskini 1.1, Rzeźnik tylko w pompowni 1.2", marks.call(m1, "A") == [[170, 18]] and marks.call(m2, "U") == [[228, 25]] and marks.call(m1, "U").is_empty() and marks.call(m2, "A").is_empty())
+	check("elity/mapy: Kapłan tylko w jaskini 1.1, Rzeźnik tylko w pompowni 1.2", marks.call(m1, "A") == [[170, 18]] and marks.call(m2, "U") == [[235, 25]] and marks.call(m1, "U").is_empty() and marks.call(m2, "A").is_empty())
 	for id in ["z1_m3", "z1_b1"]:
 		var rows: Array = load("res://scripts/maps/%s.gd" % id).MAP
 		check("elity/mapy: %s bez znaczników elit" % id, marks.call(rows, "A").is_empty() and marks.call(rows, "U").is_empty() and marks.call(rows, "V").is_empty())
@@ -3629,7 +3769,7 @@ func _test_elite_placement() -> void:
 	var butcher_hp: float = float(EnemyDefs.DEFS["rzeznik"]["hp"]) * float(load("res://scripts/maps/z1_m2.gd").ENEMY_HP)
 	var m83: Dictionary = {"dmg": 8.0, "ammo": 180.0}
 	check("elity/mapy: Rzeźnika na 1.2 NORMAL da się zabić zapasem startowym M-83", butcher_hp / (float(m83["dmg"]) - float(EnemyDefs.DEFS["rzeznik"]["armor"])) <= float(m83["ammo"]), "HP %.0f" % butcher_hp)
-	check("elity/mapy: na parterze pompowni są beczki przy Rzeźniku", (m2[25] as String)[224] == "o" and (m2[25] as String)[233] == "o")
+	check("elity/mapy: w pompowni są beczki — przy Rzeźniku i przed zachodnim cokołem", (m2[25] as String)[233] == "o" and (m2[25] as String)[220] == "o")
 	check("elity/mapy: wybór Rzeźnika nie zmienia liczby wrogów na parterze (bez Wołka w pompowni)", marks.call(m2, "W").filter(func(p: Array) -> bool: return int(p[1]) == 25 and int(p[0]) >= 217 and int(p[0]) <= 246).is_empty())
 	# cicha droga przez obóz i jaskinię (MAPS_PLAN.md M1a): na kucaka wróg budzi się z połowy `wake_near`, a skok i spadek liczą się jak marsz wyprostowany
 	var solid := func(c: int, r: int) -> bool:

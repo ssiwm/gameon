@@ -211,7 +211,7 @@ func _check_floors() -> void:
 	var want := {
 		"z1_hub": [[9, 0, 20, false], [9, 27, 52, false], [14, 0, 52, false]],
 		"z1_b1": [[31, 1, 27, false], [31, 28, 110, true], [31, 111, 138, false]],
-		"z1_m2": [[26, 66, 83, false], [26, 84, 87, true], [26, 88, 100, false], [26, 216, 246, false], [22, 223, 245, false], [26, 280, 285, false]],
+		"z1_m2": [[26, 66, 83, false], [26, 84, 87, true], [26, 88, 100, false], [26, 216, 246, false], [21, 216, 219, false], [26, 280, 285, false]],
 		"z1_m3": [[26, 18, 36, false], [30, 32, 37, false], [26, 112, 117, false], [26, 118, 124, true], [26, 125, 142, false]],
 	}
 	var total := 0

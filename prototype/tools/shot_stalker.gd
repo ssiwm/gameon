@@ -17,7 +17,8 @@ extends SceneTree
 ##   withdraw — poluje między ścianą a graczem, Uwaga spada do 10: staje, idzie do ściany i w nią wnika (ST2.4)
 ##   climb   — hałas na pomoście 20–90 px nad podłogą blisko gracza: wspinaczka, skoki i zeskoki po krawędziach nawigacji
 ##   bait    — jak hunt, w połowie pierwszej zapowiedzi Q (wabik) na drugim końcu pasa: przerwany cios, zwrot ku wabikowi
-##   smash   — tylko 1.2 (`--mission=z1_m2`): trzy deski w otworze Opening1 na jedynej drodze do gracza — dojście, ciosy, przejście
+##   smash   — mapa z wejściem do zabicia deskami (1.2: brama wyważona na starcie; t_mine: pusty otwór `:`): komplet desek na drodze do gracza
+##             — dojście, ciosy, przejście
 ##   ram     — mapa z zamkniętymi drzwiami metalowymi (1.2, 1.3): taranuje je barkiem (ST2.6). Gracz stoi za drzwiami, więc słyszy i widzi
 ##             tylko pył; z `--key` stoi po stronie Stalkera, żeby było widać pozę
 ##   edges   — po kolei wszystkie ruchy po krawędziach nawigacji, które są na mapie (ST2.5, stalker_climb.gd `Move`), gracz stoi z boku;
@@ -252,17 +253,18 @@ func _setup() -> bool:
 	var n := _longest_run()
 	match _case:
 		"smash":
-			var wd: Dictionary = _lvl.wall_def("Opening1")
-			if wd.is_empty():
-				_why = "brak otworu Opening1 (smash tylko na z1_m2)"
+			var open: Array = (_lvl._wall_defs as Array).filter(func(d: Dictionary) -> bool: return bool(d.get("start_open", false)))
+			if open.is_empty():
+				_why = "brak wejścia do zabicia deskami na tej mapie (smash: z1_m2, t_mine)"
 				return false
-			var feet: Vector2 = wd["pos"]
-			_lvl.plank_stock = 3
-			for k in 3:
-				_lvl.nail_board("Opening1")
+			var gate := String(open[0]["name"])
+			var feet: Vector2 = open[0]["pos"]
+			_lvl.plank_stock = int(_lvl.board_total(gate))
+			for k in int(_lvl.board_total(gate)):
+				_lvl.nail_board(gate)
 			_s0 = feet + Vector2(-160, 0)
 			_p0 = feet + Vector2(80, 0)
-			_why = "Opening1 %s, deski %d" % [feet, int(_lvl.boards_of("Opening1"))]
+			_why = "%s %s, deski %d" % [gate, feet, int(_lvl.boards_of(gate))]
 		"ram":
 			var door: Node2D = null
 			for b in get_nodes_in_group("breakables"):
