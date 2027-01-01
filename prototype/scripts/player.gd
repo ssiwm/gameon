@@ -204,7 +204,12 @@ var in_range := false                 ## na strzelnicy FPP (replikowane): posta�
 ## Stanowisko warsztatu, przy którym gracz pracuje (WORKSHOP_IMMERSION_PLAN.md R2, replikowane): tryb panelu ("press", "lab"…) albo "".
 ## Ustawia właściciel (workshop_ui.gd przy otwarciu i zamknięciu karty), serwer tylko przekazuje — prezentacja: koledzy widzą pracującego
 ## przy stole i słyszą jego stanowisko (`station_sound`).
-var station := ""
+var station := "":
+	set(v):
+		if v != station:
+			station_ms = Time.get_ticks_msec()
+		station = v
+var station_ms := 0                      ## kiedy podszedł do stanowiska (zegar lokalny): kolejność przy stole (station.gd `worker`, `place_of`)
 ## Co robi przy stanowisku (WORKSHOP_HANDS_PLAN.md I1, replikowane jak `station`; zapis w clean_job.gd): "" — nic, „gun|…” — broń na stole,
 ## „clean|…” — czyszczenie; stół w świecie (station_state3d.gd) liczy fazy od chwili odbioru. Ustawia właściciel z panelu; prezentacja,
 ## serwer tylko przekazuje.
@@ -214,8 +219,17 @@ var station_act := "":
 			station_act_ms = Time.get_ticks_msec()
 		station_act = v
 var station_act_ms := 0                  ## kiedy ostatnio przyszła nowa wartość `station_act` (zegar lokalny, SERVICE_WORK_PLAN.md E3)
+## Nacięcia broni leżącej na stanowisku (n + 16 × głębokie, replikowane): `notches` mówi tylko o broni w dłoniach, a na stole bywa każda inna.
+## Właściciel liczy je przy odczycie, więc wychodzą w jednej paczce ze `station_act`.
+var work_notches := 0:
+	get:
+		return work_notches if _is_remote or view == null else view.table_notches()
 var _work_st: Node2D                     ## stanowisko z `station` (szukane raz na zmianę)
 var _work_key := ""
+var _queue := 0                          ## miejsce w kolejce do stołu: 0 — przy nim (`_queue_step`)
+var _queue_dx := 0.0                     ## px: o tyle obraz czekającego stoi dalej od stołu niż jego ciało 2D
+var _queue_vx := 0.0                     ## px/s: tempo zmiany `_queue_dx` w tej klatce — postać robi wtedy krok
+var _queue_f := -1                       ## klatka obrazu, w której je policzono
 var range_pose := Vector4.ZERO        ## strzelnica (replikowane): stanowisko, odchylenie, pochylenie z podrzutem (rad), przyklęk 0..1 — inni widzą
                                       ## postać na sąsiednim stanowisku (range_others.gd)
 var range_shots := 0                  ## strzelnica (replikowane): licznik strzałów — inni widzą błysk i słyszą strzał
@@ -562,7 +576,7 @@ func _char_anim() -> Array:
 	var grounded := _anim_grounded() or _stepping_down()
 	# pchanie: `velocity` po zderzeniu ze skrzynią jest zerowa, więc krok liczymy z tempa skrzyni (prop.gd PUSH_SPEED), a napór bez ruchu stoi
 	var pd := float(signi(push_state)) if not dead and grounded else 0.0
-	var vx := velocity.x
+	var vx := velocity.x + _queue_vx
 	if pd != 0.0:
 		vx = pd * Prop.PUSH_SPEED if absi(push_state) == 1 else 0.0
 	if absf(aim_dir.x) > 0.1:
@@ -768,7 +782,7 @@ func _update_char3d() -> void:
 	c3d.terrain(global_position.y + view_offset.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
 	var ws := work_station()
 	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x(self))) < 3.0
-	c3d.work = 1.0 if working else 0.0
+	c3d.work = 1.0 if working and _queue == 0 and absf(_queue_dx) < 3.0 else 0.0     # czekający na swoją kolej stoi prosto, z pustymi rękami
 	if ws != null:
 		c3d.work_hand = ws.work_hand()
 		c3d.work_lean = float(ws.work.get("lean", 0.0))
@@ -900,7 +914,7 @@ func _setup_sync() -> void:
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	# Tylko przy zmianie, z potwierdzeniem odbioru: to, co gracz ustala przed misją albo zmienia raz na kilka minut. Do 1.7.1106 szło w każdej
 	# paczce (ok. 95 z 286 B, 20 razy na sekundę od każdego gracza do każdego). Nowy peer dostaje wszystkie od razu.
-	for path in [":display_id", ":is_bot", ":notches", ":kit", ":perks", ":fits", ":look", ":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir", ":work_kind", ":scan_on"]:
+	for path in [":display_id", ":is_bot", ":notches", ":kit", ":perks", ":fits", ":look", ":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_notches", ":work_pose", ":work_dir", ":work_kind", ":scan_on"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":is_bot", ":display_id"]:
@@ -1062,15 +1076,16 @@ func net_delay() -> float:
 
 ## Widoczna pozycja postaci (px świata). Zdalna: z bufora stanów, płynnie; właściciel: między dwoma ostatnimi krokami fizyki. Liczona raz na klatkę,
 ## przy pierwszym pytaniu — kolejność `_process` gracza i widoku 3D nie ma znaczenia (paczki dochodzą przed `_process`).
-## Porwany przez Żercę: przy Żercy, za nim względem drogi (`_drag_step`).
+## Porwany przez Żercę: przy Żercy, za nim względem drogi (`_drag_step`). Czekający na miejsce przy stole warsztatu: krok od niego (`_queue_step`).
 func view_pos() -> Vector2:
 	var p := _net_pos()
 	var sim := Engine.is_in_physics_frame()                # pytanie z kroku fizyki nie przesuwa obrazu
 	if not taken and _drag_w <= 0.0:
-		if not sim:
-			_drag_seen = p
-			_drag_wait = 0.0
-		return p
+		if sim:
+			return p
+		_drag_seen = p
+		_drag_wait = 0.0
+		return p + Vector2(_queue_step(), 0.0)
 	var f := Engine.get_process_frames()
 	if f != _drag_vf and not sim:
 		_drag_vf = f
@@ -2028,6 +2043,21 @@ func work_station() -> Node2D:
 		_work_key = station
 		_work_st = Station.find(get_tree(), station, global_position)
 	return _work_st
+
+## Kolejka do stołu (sam obraz, raz na klatkę): pracujący przy jednym stanowisku stoją w tym samym punkcie i wyglądali jak jedna osoba, więc kto
+## nie jest pierwszy (station.gd `place_of`), robi krok w tył, a gdy miejsce się zwolni — podchodzi. Lokalny gracz jest u siebie zawsze pierwszy.
+func _queue_step() -> float:
+	var f := Engine.get_process_frames()
+	if f == _queue_f:
+		return _queue_dx
+	_queue_f = f
+	var ws := work_station()
+	_queue = int(ws.place_of(self)) if ws != null and not dead else 0
+	var was := _queue_dx
+	var dt := get_process_delta_time()
+	_queue_dx = move_toward(was, -float(ws.work_face(self)) * Station.QUEUE_STEP * _queue if _queue > 0 else 0.0, WORK_WALK * dt)
+	_queue_vx = (_queue_dx - was) / maxf(dt, 0.001)
+	return _queue_dx
 
 ## Praca przy stole (R2): wejście sterowania i tak blokuje karta, więc postać tylko podchodzi do lewego końca stołu i staje zwrócona ku niemu.
 func _work_brain(delta: float) -> void:

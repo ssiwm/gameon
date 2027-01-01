@@ -47,12 +47,12 @@ var _drop: MeshInstance3D                     ## kropla oleju pod dzióbkiem
 var _tool_now := ""
 
 ## Buduje broń `gun_key` z częściami `part_ids` w `holder`; `origin` — początek modelu stołu w układzie korzenia, `model` — model stołu
-## (narzędzia), `root` — korzeń stanowiska. Zwraca false, gdy broń nie ma modelu.
-func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, model: Node3D = null, root: Node3D = null) -> bool:
+## (narzędzia), `root` — korzeń stanowiska, `notch` — nacięcia (n + 16 × głębokie). Zwraca false, gdy broń nie ma modelu.
+func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, model: Node3D = null, root: Node3D = null, notch := 0) -> bool:
 	if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % gun_key):
 		return false
 	var bm: Vector3 = Char3D.gun_info(gun_key)["muzzle"]
-	gun = GunModel.build(gun_key, part_ids, bm)
+	gun = GunModel.build(gun_key, part_ids, bm, notch % 16, notch / 16)
 	PartsPose.rest(gun, gun_key)                                 # te same stałe elementy mechaniki co w dłoniach
 	gun.name = "WorkerGun"
 	key = gun_key

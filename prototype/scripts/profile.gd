@@ -594,6 +594,10 @@ func notches(key: String) -> int:
 func boss_notches(key: String) -> int:
 	return mini(NOTCH_MAX, int((history.get(key, {}) as Dictionary).get("b", 0)))
 
+## Nacięcia broni `key` w jednej liczbie, jak niesie je gracz i model postaci: wszystkie + 16 × głębokie.
+func notch_code(key: String) -> int:
+	return notches(key) + 16 * boss_notches(key)
+
 ## Rekord osobisty na strzelnicy: ćwiczenie `ex` (plates / reload / paper) z bronią `key`; `value` — czas w s albo grupa w MOA (mniej = lepiej).
 ## Zwraca true, gdy to nowy rekord (zapis od razu).
 func range_record(ex: String, key: String, value: float) -> bool:

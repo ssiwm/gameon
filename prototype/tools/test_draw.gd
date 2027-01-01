@@ -20,7 +20,11 @@ extends SceneTree
 ##  8. szybki cios bronią białą, gdy w dłoniach jest inna broń (model zmienia się bez dobycia, QUICK): na początku i na końcu dłonie dochodzą do nowej
 ##     broni w kilku klatkach (QUICK_STEP), broń nie wychodzi z prawej dłoni (QUICK_OFF), a strzał zaraz po ciosie idzie z lufy na linii celowania;
 ##  9. kilof na plecach w biegu w przód i tyłem, przy celu w górę (HAFT_AIM): trzonek nie wchodzi w mundur na pośladkach głębiej niż HAFT_IN
-##     (liczone z siatki postaci).
+##     (liczone z siatki postaci);
+##  10. stanowisko warsztatu, od podejścia do odejścia (AT_TABLE): w każdej klatce gracz ma przy sobie dokładnie jeden egzemplarz każdej broni,
+##     której nie ma na stole, także gdy na karcie ogląda kolejne. Broń z rąk idzie na plecy albo do kabury i wraca bez przeskoku (GUN_STEP),
+##     a odłożona ma taśmy. Tułów przechodzi między pozą z bronią i bez niej płynnie (BODY_TURN), a stopy stoją (FOOT_STEP). Kto czeka na swoją
+##     kolej, stoi prosto: biodra ma nad stopami (STAND_HIPS), a kolana prawie wyprostowane (STAND_KNEE).
 ## godot --headless --path prototype -s tools/test_draw.gd      → ma wypisać [DRAW] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -63,6 +67,20 @@ const GRIP_AXIS := [0.015, 0.035]            ## m: oś chwytu (Ø 4,2–4,8 cm) 
 const GRIP_LEAN := 25.0                      ## °: palce od prostopadłej do osi chwytu
 const CHEST := Vector3(0.10, 0.15, 0.10)     ## m: pół środka klatki piersiowej (układ Spine2); z prawym łokciem w środku ręka od strony kamery niknie
 const CELL := 0.025                          ## m: komórka siatki punktów broni
+const GUN_STEP := 0.15                       ## m na klatkę: koniec broni w drodze z rąk na plecy i z powrotem, najszybciej ok. 0,12
+const BODY_TURN := 5.0                       ## ° na klatkę: klatka piersiowa, najszybciej ok. 3
+const FOOT_STEP := 0.005                     ## m na klatkę
+const STAND_HIPS := 0.015                    ## m: biodra czekającego od środka stóp; z bronią w rękach są 5 cm za nim
+const STAND_KNEE := 15.0                     ## °: zgięcie kolan czekającego, najwięcej ok. 12; z bronią w rękach do 25
+## broń w dłoniach, a dalej po kolei: [broń na stole stanowiska ("" — żadna: gracz czeka na swoją kolej), broń, którą ma wtedy przy sobie]
+const AT_TABLE := [
+	["m83", ["", ["kilof", "m83", "p64", "spread12"]]],
+	["m83", ["m83", ["kilof", "p64", "spread12"]], ["p64", ["kilof", "m83", "spread12"]], ["kilof", ["m83", "p64", "spread12"]], ["spread12", ["kilof", "m83", "p64"]]],
+	["m83", ["spread12", ["kilof", "m83", "p64"]], ["m83", ["kilof", "p64", "spread12"]]],
+	["p64", ["", ["kilof", "m83", "p64"]]],
+	["p64", ["m83", ["kilof", "p64", "spread12"]], ["p64", ["kilof", "m83"]]],
+	["kilof", ["", ["kilof", "m83", "p64"]], ["kilof", ["m83", "p64"]]]]
+const AT_FRAMES := 40                        ## klatek na każdą broń na stole i na odejście; przejście trwa 21
 ## [broń w dłoniach, dobywana, broń trzymana jeszcze wcześniej (wisi na plecach)]
 const SWAPS := [["m83", "p64", ""], ["p64", "m83", "m83"], ["p64", "spread12", "m83"], ["m83", "spread12", ""], ["maczeta", "spread12", "m83"],
 	["hkm9", "m83", "m83"], ["p64", "hkm9", "m83"], ["spread12", "maczeta", ""],
@@ -98,15 +116,19 @@ func _id(key: String) -> int:
 func _hand(side: String) -> Transform3D:
 	return _c._gp(_c._b[side + "Hand"]).orthonormalized()
 
-## Jedna klatka postaci sterowana tak jak w weapon_view.gd `_update_gun3d`.
-func _frame(d: RefCounted, p: Hero, aim := Vector2.RIGHT, secs := DRAW_SECS) -> void:
+## Jedna klatka postaci sterowana tak jak w weapon_view.gd `_update_gun3d`. `busy` — pracuje przy stanowisku, więc ręce ma puste (player.gd),
+## a na stole leży broń `table` (−1 — żadna).
+func _frame(d: RefCounted, p: Hero, aim := Vector2.RIGHT, secs := DRAW_SECS, busy := false, table := -1) -> void:
 	d.step(p, secs, DT)
 	_c.set_gun(String(Weapons.def(d.held).key))
 	_c.draw_to = String(Weapons.def(p.weapon).key) if d.stowing() else ""
-	var stow: int = d.stowed(p.kit)
+	_c.sidearm_away = table == Weapons.START_SIDEARM
+	_c.tool_away = table == Weapons.TOOL
+	_c.gun_slung = busy and table != d.held
+	var stow: int = d.stowed(p.kit, table)
 	_c.set_stowed_gun(String(Weapons.def(stow).key) if stow >= 0 else "")
 	_c.draw_t = d.t
-	_c.update(DT, "idle", 1.0, aim, 0.0)
+	_c.update(DT, "idle", 1.0, aim, 0.0, not busy)
 
 ## Odstęp osi lufy (od 12 cm przed dłonią do wylotu) od kości lewej ręki bez 6 cm przy nadgarstku.
 func _barrel_gap() -> float:
@@ -286,6 +308,12 @@ func _look(look: String) -> void:
 	# 9. trzonek przy pośladkach
 	var deep := _haft_in()
 	check("%s: trzonek kilofa na plecach w biegu przy celu %.0f° wchodzi w mundur na %.1f cm (%s)" % [look, HAFT_AIM, deep.off * 100.0, deep.at], deep.off <= HAFT_IN)
+	# 10. stanowisko warsztatu
+	for row in AT_TABLE:
+		var w := _at_table(row)
+		check("%s: %s w dłoniach, przy stanowisku na stole %s, reszta broni przy sobie; z rąk na plecy i z powrotem %.2f m na klatkę, tułów %.1f°, stopy %.1f cm%s"
+				% [look, row[0], " → ".join(row.slice(1).map(func(e: Array) -> String: return e[0] if e[0] != "" else "nic")), w.step, w.turn, w.foot * 100.0, w.bad],
+				w.bad == "" and w.step <= GUN_STEP and w.turn <= BODY_TURN and w.foot <= FOOT_STEP)
 	# 3. kilof przy upadku i wstawaniu
 	_c.set_gun("m83")
 	_c.set_stowed_gun("spread12")
@@ -440,6 +468,67 @@ func _quick(gun: String, melee: String) -> Dictionary:
 ## Rękojeść w układzie prawej dłoni.
 func _in_hand() -> Vector3:
 	return _hand("Right").affine_inverse() * (_c._gun.transform * (_c._gun_info["grip"] as Vector3))
+
+## Broń widoczna na postaci, po jednym kluczu na egzemplarz.
+func _worn() -> Array:
+	var out := []
+	for g in [[_c._gun_key, _c._gun], [_c._stowed_key, _c._stowed], ["p64", _c._sidearm], [_c._tool_key, _c._tool]]:
+		if g[1] != null and g[1].visible:
+			out.append(g[0])
+	out.sort()
+	return out
+
+## Obrót klatki piersiowej i miejsca stóp.
+func _stance() -> Array:
+	return [_c._gp(_c._b["Spine2"]).basis, _c._gp(_c._b["LeftFoot"]).origin, _c._gp(_c._b["RightFoot"]).origin]
+
+## Gracz staje przy stanowisku i od niego odchodzi (wiersz z AT_TABLE): {najszybszy koniec broni z dłoni w drodze na plecy i z powrotem, najszybszy
+## obrót klatki piersiowej i krok stopy, pierwsza wada}. Kto ma coś na stole, trzyma dłonie na blacie; czekający stoi prosto.
+func _at_table(row: Array) -> Dictionary:
+	var d: RefCounted = _view.Draw.new()
+	var p := Hero.new()
+	p.kit = Vector3i(_id("m83"), _id("spread12"), _id("p64"))
+	p.weapon = _id(row[0])
+	for i in 50:
+		_frame(d, p)
+	var out := {"step": 0.0, "turn": 0.0, "foot": 0.0, "bad": ""}
+	var was := []
+	var body := _stance()
+	_c.work_hand = Vector3(0.42, 0.95, -0.5)
+	for e: Array in row.slice(1) + [["od stołu", _worn()]]:
+		var busy: bool = e[0] != "od stołu"
+		_c.work = float(busy and e[0] != "")
+		for i in AT_FRAMES:
+			_frame(d, p, Vector2.RIGHT, DRAW_SECS, busy, _id(e[0]) if busy else -1)
+			var at := [_c._gun.transform * _c._gun_box.position, _c._gun.transform * _c._gun_box.end] if _c._gun.visible else []
+			if not at.is_empty() and not was.is_empty():
+				out.step = maxf(out.step, maxf(at[0].distance_to(was[0]), at[1].distance_to(was[1])))
+			was = at
+			var now := _stance()
+			out.turn = maxf(out.turn, _turn(now[0], body[0]))
+			out.foot = maxf(out.foot, maxf(now[1].distance_to(body[1]), now[2].distance_to(body[2])))
+			body = now
+			if out.bad == "" and _worn() != e[1]:
+				out.bad = "; źle: „%s”, klatka %d — przy sobie %s zamiast %s" % [e[0], i, _worn(), e[1]]
+		if out.bad == "" and busy and _c._gun.visible and _straps(_c._gun) == 0:
+			out.bad = "; źle: „%s” — broń na plecach bez taśm" % e[0]
+		if out.bad == "" and e[0] == "":
+			out.bad = _slouch()
+	if out.bad == "" and not _c._gun.transform.is_equal_approx(_c._gun_hold_xf):
+		out.bad = "; źle: po odejściu broń nie wróciła do rąk"
+	p.free()
+	return out
+
+## Postawa czekającego na swoją kolej: „”, gdy stoi prosto, inaczej co jest nie tak.
+func _slouch() -> String:
+	var at := {}
+	for b in ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"]:
+		at[b] = _c._gp(_c._b[b]).origin
+	var off: float = at.Hips.x - 0.5 * (at.LeftFoot.x + at.RightFoot.x)
+	var knee := 0.0
+	for side in ["Left", "Right"]:
+		knee = maxf(knee, rad_to_deg((at[side + "Leg"] - at[side + "UpLeg"]).angle_to(at[side + "Foot"] - at[side + "Leg"])))
+	return "" if absf(off) <= STAND_HIPS and knee <= STAND_KNEE else "; źle: czekający ma biodra %.1f cm od środka stóp, a kolano zgięte o %.0f°" % [off * 100.0, knee]
 
 ## Najgłębsze wejście trzonka kilofa z pleców w mundur w biegu: {off (m, ujemne = prześwit), at}.
 func _haft_in() -> Dictionary:

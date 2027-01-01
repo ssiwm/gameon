@@ -742,7 +742,6 @@ func hint(pad: bool) -> String:
 		parts.append(StationKit.tape_entry("extra", tr("%s face") % ui._cap("menu_inspect", pad)))
 		parts.append(StationKit.tape_entry("extra", tr("%s head") % ui._cap("menu_alt", pad)))
 		parts.append(StationKit.tape_entry("extra", tr("%s pack") % ui._cap("menu_details", pad)))
-		parts.append(StationKit.tape_entry("pages", tr("%s perks") % ui._cap("menu_tab", pad)))
 	else:
 		parts.append(StationKit.tape_entry("rows", tr("%s perk") % ud))
 		if Profile.slots() > 1:
@@ -750,7 +749,7 @@ func hint(pad: bool) -> String:
 		if perk_can_act():
 			var id := String(Perks.ORDER[ui._perk_sel])
 			parts.append(StationKit.tape_entry("act", (tr("%s remove") if _perk_slot_of(id) >= 0 else tr("%s equip")) % ui._cap("menu_accept", pad)))
-		parts.append(StationKit.tape_entry("pages", tr("%s look") % ui._cap("menu_tab", pad)))
+	parts.append(ui.tab_hint(pad))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 

@@ -69,6 +69,10 @@ func work_x(p: Node2D = null) -> float:
 func work_face(_p: Node2D = null) -> float:
 	return -1.0                                            # szafka na lewo od miejsca pracy
 
+## Każdy stoi przy swojej szafce, więc nikt nie czeka.
+func place_of(_p: Node2D) -> int:
+	return 0
+
 ## Podpowiedź paska akcji, gdy szafka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2). Napis przy podejściu
 ## (STATION_UX_PLAN.md S2): do odebrania — wolny slot perku, inaczej opis szafki.
 func interact_hint(_me: Node2D) -> Dictionary:

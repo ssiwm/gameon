@@ -11,6 +11,7 @@ extends RefCounted
 const DIR := "res://art/char3d/"
 const Parts := preload("res://scripts/parts.gd")
 const BgWork := preload("res://scripts/bg_work.gd")
+const GunNotches := preload("res://scripts/gun_notches.gd")
 
 static var _pinfo: Dictionary = {}
 
@@ -198,7 +199,7 @@ static func drain() -> void:
 	_pending.clear()
 
 ## Składa model broni `key` z częściami `ids` (Parts.decode). `base_muzzle` = wylot fabryczny (Char3D.gun_info). `notches` — nacięcia na kolbie
-## (historia broni, GUNSMITH_PLAN §7.4), z czego `deep` głębokich (bossowie). `src_dir` — katalog modelu bazowego (strzelnica FPP: `fp/` z
+## (historia broni, gun_notches.gd), z czego `deep` głębokich (bossowie). `src_dir` — katalog modelu bazowego (strzelnica FPP: `fp/` z
 ## teksturami 4K; brak pliku — model z gry). Zwraca nowy węzeł (do dodania przez wołającego).
 static func build(key: String, ids: Array, base_muzzle: Vector3, notches := 0, deep := 0, src_dir := DIR) -> Node3D:
 	var path := src_dir + "gun_%s.glb" % key
@@ -234,7 +235,7 @@ static func build(key: String, ids: Array, base_muzzle: Vector3, notches := 0, d
 		if String(id) == "s8_tube":
 			_strip_pump(pn)
 	if notches > 0:
-		add_notches(root, notches, deep)
+		GunNotches.add(root, key, ids, notches, deep)
 	return root
 
 ## Ładownica boczna SRUT-8 (`saddle`, także część, która ją zastępuje) na lewą stronę komory: generator stawia ją po prawej, gdzie broń ma okno
@@ -363,77 +364,6 @@ static func rest_height(n: Node3D) -> float:
 	var up := Vector3(n.basis.x.y, n.basis.y.y, n.basis.z.y)
 	var h := up * ext
 	return maxf(absf(h[axis]) + Vector2(h[(axis + 1) % 3], h[(axis + 2) % 3]).length(), -up.dot(n.get_meta("knob", Vector3.ZERO)))
-
-const NOTCH_W := 0.0045              ## m — szerokość nacięcia (wzdłuż broni)
-const NOTCH_GAP := 0.011             ## m — odstęp między nacięciami
-const NOTCH_H := 0.022               ## m — wysokość nacięcia; głębokie (boss) ×1,6
-const NOTCH_FROM := 0.035            ## m od tyłu broni, gdzie zaczyna się rząd
-
-static var _notch_mat: StandardMaterial3D
-
-## Nacięcia nożem na kolbie (albo chwycie): rząd ciemnych rys po obu bokach broni, od tyłu do przodu. Każda rysa siada na prawdziwej powierzchni
-## modelu — promień z boku w siatkę trójkątów (bez tego rysy wisiałyby w powietrzu przy kolbie o nieregularnym kształcie). Broń bez kolby
-## (pistolet) dostaje je na chwycie — to też tył broni.
-static func add_notches(root: Node3D, n: int, deep := 0) -> void:
-	var meshes: Array = []
-	var box := AABB()
-	var first := true
-	for mn in root.find_children("*", "MeshInstance3D", true, false):
-		var mi := mn as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var xf := _xf_in(mi, root)
-		var bb: AABB = xf * mi.get_aabb()
-		box = bb if first else box.merge(bb)
-		first = false
-		meshes.append([mi.mesh.generate_triangle_mesh(), xf])
-	if first:
-		return
-	if _notch_mat == null:
-		_notch_mat = StandardMaterial3D.new()
-		_notch_mat.albedo_color = Color(0.06, 0.04, 0.03)
-		_notch_mat.roughness = 1.0
-	var bmesh := BoxMesh.new()
-	for side in [1.0, -1.0]:
-		for i in n:
-			var x := box.position.x + NOTCH_FROM + float(i) * NOTCH_GAP
-			var h := NOTCH_H * (1.6 if i < deep else 1.0)
-			# najwyżej położony punkt boku broni w tym miejscu (szukamy od góry w dół): tam idzie rysa
-			var hit := {}
-			var y := box.end.y - 0.01
-			while y > box.position.y and hit.is_empty():
-				hit = _side_hit(meshes, Vector3(x, y, side * (box.size.z + 0.2)), Vector3(x, y, 0.0))
-				y -= 0.006
-			if hit.is_empty():
-				continue
-			var top: Vector3 = hit["position"]
-			# środek rysy jest niżej niż krawędź (fazka) — bok w tym miejscu wyznacza drugi promień, inaczej rysa chowa się w drewnie
-			var yc := top.y - h * 0.5 - 0.004
-			var mid := _side_hit(meshes, Vector3(x, yc, side * (box.size.z + 0.2)), Vector3(x, yc, 0.0))
-			var pz: float = (mid["position"] as Vector3).z if not mid.is_empty() else top.z
-			var mi := MeshInstance3D.new()
-			mi.name = "notch"
-			mi.mesh = bmesh
-			mi.material_override = _notch_mat
-			mi.position = Vector3(x, yc, pz - side * 0.0008)
-			mi.scale = Vector3(NOTCH_W, h, 0.003)
-			root.add_child(mi)
-
-static func _side_hit(meshes: Array, a: Vector3, b: Vector3) -> Dictionary:
-	var best := {}
-	var best_d := INF
-	for m in meshes:
-		var tm: TriangleMesh = m[0]
-		var inv: Transform3D = (m[1] as Transform3D).affine_inverse()
-		var r: Dictionary = tm.intersect_segment(inv * a, inv * b)
-		if r.is_empty():
-			continue
-		var wp: Vector3 = (m[1] as Transform3D) * (r["position"] as Vector3)
-		var d := a.distance_to(wp)
-		if d < best_d:
-			best_d = d
-			best = {"position": wp}
-	return best
 
 static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 	var xf := n.transform

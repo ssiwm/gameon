@@ -1158,7 +1158,10 @@ func _service_rpc(w: int, part: String) -> void:
 	if NoiseMgr.is_server():
 		_service_server(w, part, multiplayer.get_remote_sender_id())
 
+## Zapłata jest w kampanii, a część w profilu — to dwa pliki. Własną część zapisujemy pierwszą, więc gra zabita między nimi nie zabiera złomu za nic.
+## Gość ma swój profil u siebie i dostaje część dopiero po zapłacie.
 func _service_server(w: int, part: String, peer_id: int) -> void:
+	var own := not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id()
 	var reason := station_reason(peer_id, "service_bench")
 	if reason != "ok":
 		pass
@@ -1176,18 +1179,17 @@ func _service_server(w: int, part: String, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		_serviced["%d:%d:%s" % [peer_id, w, part]] = true
+		if own:
+			Profile.replace_part(String(Weapons.def(w).key), part)
 		_commit()
 	_log_buy("service", "%s:%s" % [String(Weapons.def(w).key) if Weapons.is_valid(w) else str(w), part], int(SERVICE_COST.get(part, 0)), reason, peer_id)
-	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
-		_service_done(w, part, reason)
+	if own:
+		service_result.emit(w, part, reason == "ok", reason)
 	else:
 		_service_result_rpc.rpc_id(peer_id, w, part, reason)
 
 @rpc("authority", "call_remote", "reliable")
 func _service_result_rpc(w: int, part: String, reason: String) -> void:
-	_service_done(w, part, reason)
-
-func _service_done(w: int, part: String, reason: String) -> void:
 	if reason == "ok":
 		Profile.replace_part(String(Weapons.def(w).key), part)
 	service_result.emit(w, part, reason == "ok", reason)

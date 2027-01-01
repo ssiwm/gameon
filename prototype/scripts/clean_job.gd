@@ -294,6 +294,13 @@ static func parse_gun(act: String) -> int:
 		return -1
 	return int(p[1])
 
+## Broń ostrzona przy szlifierce („grind|<broń>”, service_view.gd `_send_act`) albo −1.
+static func grind_weapon(act: String) -> int:
+	var p := act.left(32).split("|")
+	if p.size() != 2 or p[0] != "grind" or not Weapons.is_valid(int(p[1])) or not Weapons.def(int(p[1])).is_melee():
+		return -1
+	return int(p[1])
+
 ## Czynność z `station_act`: {weapon, total, elapsed, d0, d1}; {} — nic się nie dzieje albo zapis nie ma sensu (pole ustawia właściciel).
 static func parse_act(act: String) -> Dictionary:
 	var p := act.left(64).split("|")

@@ -113,7 +113,9 @@ func run(m: Node) -> void:
 	await _station_focus()
 	await _station_state()
 	await _worker_gun()
+	_queue_order()
 	await _world_mount()
+	await _notched_gun()
 	await _bench_world()
 	await _lockers()
 	await _work_pose()
@@ -121,6 +123,7 @@ func run(m: Node) -> void:
 	_drawn_text_floor()
 	await _text_floor()
 	await _key_grammar()
+	await _tab_names()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
 	Audio.quit_game(1 if failed else 0)
@@ -571,6 +574,16 @@ func _one_commit() -> void:
 				after == FileAccess.get_file_as_string(path), heard[0]])
 	Scrap.changed.disconnect(ear)
 	check("zakup: jeden zapis kampanii i jedno rozesłanie (%d rodzajów)%s" % [buys.size(), "" if bad.is_empty() else ": " + "; ".join(bad)], bad.is_empty())
+	# wymiana to dwa pliki: część w profilu, zanim w kampanii ubędzie złomu
+	Profile.worn = {"m83": {"springs": 80.0}}
+	station("service_bench")
+	var unpaid := FileAccess.get_file_as_string(path)
+	var early: Array[bool] = []
+	var watch := func() -> void: early.append(FileAccess.get_file_as_string(path) == unpaid)
+	Profile.changed.connect(watch)
+	Scrap.request_service(Weapons.M83, "springs")
+	Profile.changed.disconnect(watch)
+	check("wymiana: część zapisana przed zapłatą %s" % str(early), early == [true] and Profile.part_wear("m83", "springs") == 0.0 and FileAccess.get_file_as_string(path) != unpaid)
 	Scrap.persist = false
 	Characters.root = home[0]
 	Characters.active_id = home[1]
@@ -2198,6 +2211,42 @@ func _key_grammar() -> void:
 	check("S1: jedna gramatyka — A / D zakładka, W / S wiersz, 1 / 2 broń na ławie, spust raz na pociągnięcie, pad LT / RT / X / Y, %d taśm w stałej kolejności%s" % [
 		tapes, "" if bad.is_empty() else " — %d błędów: %s" % [bad.size(), "; ".join(bad.slice(0, 8))]], bad.is_empty())
 
+## [TAB] na taśmie nazywa zakładkę, którą naprawdę otworzy — także przy tokarce z samą TOKARKĄ i z samą SZLIFIERKĄ.
+func _tab_names() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var unlocked0: Dictionary = Scrap.unlocked.duplicate()
+	var rel0 := Settings.reliability_idx
+	var tab: String = ui._cap("menu_tab", false)
+	var told := 0
+	var bad: Array[String] = []
+	# [stanowisko, broń z pracowni odblokowana (jest co toczyć), zużycie broni (0 — nie ma co ostrzyć)]
+	for e: Array in [["bench", true, 2], ["locker", true, 2], ["lab", true, 2], ["lathe", true, 2], ["lathe", true, 0], ["lathe", false, 2]]:
+		for key in Scrap.LAB_WEAPONS:
+			var w := Weapons.index_of(String(key))
+			if bool(e[1]):
+				Scrap.unlocked[w] = true
+			else:
+				Scrap.unlocked.erase(w)
+		Settings.reliability_idx = int(e[2])
+		station(String(ui.MODE_GROUP[e[0]]))
+		await frames()
+		ui.open(String(e[0]))
+		for i in 3:
+			var tape: String = ui._controls_hint()
+			ui._input(_key_event("menu_tab", true))
+			await frames(1)
+			var on: Array = ui._page_btns.filter(func(b: Button) -> bool: return b.button_pressed)
+			var opened := String((on[0] as Button).text) if on.size() == 1 else "?"
+			if not tape.contains(tab):
+				continue
+			told += 1
+			if not tape.contains(tr("%s " + opened.to_lower()) % tab):
+				bad.append("%s → %s: %s" % [str(e), opened, tape.replace(StationKit.KEY_OPEN, "[").replace(StationKit.KEY_CLOSE, "]")])
+		ui.close()
+	Scrap.unlocked = unlocked0
+	Settings.reliability_idx = rel0
+	check("[TAB] na taśmie nazywa zakładkę, którą otwiera (%d taśm)%s" % [told, "" if bad.is_empty() else " — %s" % "; ".join(bad)], bad.is_empty() and told == 17)
+
 ## Błąd kolejności taśmy `tape` (STATION_UX_PLAN.md S1): klawisze z `_cap` w kolejności StationKit.TAPE_KINDS; "" — w porządku.
 func _tape_rank_error(ui: Control, tape: String, pad: bool) -> String:
 	var groups := [
@@ -2673,7 +2722,7 @@ func _supply_action() -> void:
 	Scrap.bank = keep_bank
 
 ## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z4): taśma z klawiszami, które teraz coś robią — [ENTER] tylko przy możliwym zakupie (nie przy
-## komplecie i braku złomu), „W / S przedmiot” i „TAB broń” na ławie, zapalnik przy pirotechnice tylko przy przedmiocie z zapalnikiem,
+## komplecie i braku złomu), „W / S przedmiot” i [TAB] na ławie, zapalnik przy pirotechnice tylko przy przedmiocie z zapalnikiem,
 ## prasa bez [ENTER] przy pełnej prasie; taśma odświeża się razem z kartą.
 func _supply_tape() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
@@ -2691,8 +2740,8 @@ func _supply_tape() -> void:
 	Scrap.bank = 4000
 	ui._refresh()
 	var buy: String = ui._controls_hint()
-	check("Z4: zakup możliwy — „kup +1”, „W / S przedmiot”, „TAB broń”: %s" % buy, buy.contains(tr("%s buy +1") % accept)
-		and buy.contains(tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))) and buy.contains(tr("%s arms") % ui._cap("menu_tab", pad))
+	check("Z4: zakup możliwy — „kup +1”, „W / S przedmiot”, [TAB]: %s" % buy, buy.contains(tr("%s buy +1") % accept)
+		and buy.contains(tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))) and buy.contains(ui._cap("menu_tab", pad))
 		and ui._hint.text == StationKit.tape_text(buy))
 	Arsenal.stock["medkit"] = 3
 	ui._refresh()
@@ -3703,6 +3752,149 @@ func _worker_gun() -> void:
 	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie, u czyszczącego rozłożona przed kamerą), imadło ławy, po zamknięciu pusto%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
+## Kolega przy stanowisku, o którym decyduje test.
+class Mate extends Node2D:
+	var is_bot := false
+	var dead := false
+	var station_act := ""
+	var station_ms := 0
+	var at: Node2D                                                 ## stanowisko, przy którym pracuje
+	func work_station() -> Node2D:
+		return at
+
+## Kilka osób przy jednym stole (station.gd `worker`, `place_of`): na stole leży praca tego, kto przyszedł pierwszy, a następni stoją za nim po
+## kolei; u siebie pierwszy jest zawsze lokalny gracz. Bot i martwy nie liczą się wcale, a przy szafkach każdy ma swoją.
+func _queue_order() -> void:
+	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+	var lockers := get_tree().get_first_node_in_group("locker_station") as Node2D
+	var fails: Array[String] = []
+	var mates: Array[Mate] = []
+	var at := player.global_position
+	for i in 3:
+		var m := Mate.new()
+		m.at = bench
+		m.set_multiplayer_authority(i + 2)
+		player.get_parent().add_child(m)
+		m.add_to_group("players")                                  # w tej samej klatce znikają: reszta gry nie zdąży ich zapytać
+		mates.append(m)
+	var told := func(label: String, first: Node2D, places: Array) -> void:      # miejsca kolegów po kolei z listy graczy; −1 — nie pracuje przy ławie
+		var now: Array = mates.map(func(m: Mate) -> int: return bench.place_of(m) if bench._works(m) else -1)
+		if bench.worker() != first or now != places:
+			fails.append("%s: przy stole %s, miejsca %s" % [label, bench.worker(), now])
+	for i in 3:
+		mates[i].station_ms = [3000, 1000, 2000][i]
+	told.call("kto wcześniej", mates[1], [2, 0, 1])
+	mates[1].station_ms = 3000
+	told.call("dwóch naraz — po kolei z listy graczy", mates[2], [1, 2, 0])
+	mates[2].dead = true
+	told.call("martwy", mates[0], [0, 1, -1])
+	mates[2].dead = false
+	mates[2].is_bot = true
+	told.call("bot", mates[0], [0, 1, -1])
+	mates[2].is_bot = false
+	mates[2].at = lockers
+	told.call("trzeci przy szafkach", mates[0], [0, 1, -1])
+	mates[1].station_act = "grind|%d" % Weapons.MACZETA
+	if bench.worker(true) != mates[1]:
+		fails.append("przy tarczy nie ostrzy ten, kto ostrzy")
+	station("workshop")
+	player.station = "bench"
+	var came: int = player.station_ms
+	told.call("lokalny gracz przyszedł ostatni", player, [1, 2, -1])
+	if bench.place_of(player) != 0 or came < Time.get_ticks_msec() - 1000:
+		fails.append("lokalny gracz: miejsce %d, przyszedł %d ms temu" % [bench.place_of(player), Time.get_ticks_msec() - came])
+	player.station = ""
+	for m in mates:
+		m.at = lockers
+	if mates.any(func(m: Mate) -> bool: return lockers.place_of(m) != 0):
+		fails.append("przy szafkach ktoś czeka")
+	for m in mates:
+		m.free()
+	player.global_position = at
+	check("kilka osób przy jednym stole: kolejność i miejsca%s" % ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
+
+## Nacięcia na lewym boku bryły `on` w modelu `gun`.
+func _cuts(gun: Node, on: String) -> int:
+	var solid := gun.find_child(on, true, false) if gun != null else null
+	var cut := solid.find_child("NotchCut0", true, false) as MeshInstance3D if solid != null else null
+	return roundi(cut.mesh.surface_get_array_len(0) / (2.0 * (GunModel.GunNotches.STEPS + 1))) if cut != null else 0
+
+## Nacięcia za elity i bossów (gun_notches.gd) ma na stanowisku broń, która tam leży, a nie ta z rąk: w imadle, na stole konserwacji, przy
+## szlifierce i rozłożona przed kamerą. Przy wymianie kolby w imadle stara schodzi ze swoimi, a nowa ma je od razu.
+func _notched_gun() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var kept := [Profile.history, Profile.fits.duplicate(true), Scrap.parts.duplicate(), Profile.cond.duplicate(), Profile.edge.duplicate(), Settings.reliability_idx]
+	var views := {}
+	for key in ["m83", "maczeta"]:
+		views[key] = StripView.layout(key)
+		StripView._data[key] = {}                                  # najpierw stół: tak widzą broń koledzy
+	Profile.history = {"m83": {"k": 9, "e": 3, "b": 1}, "maczeta": {"k": 2, "e": 2}}
+	Profile.set_fit("m83", "stock", "")
+	Scrap.parts["m83_akms"] = true
+	Profile.cond["m83"] = 40.0
+	Profile.edge["maczeta"] = 40.0
+	Settings.reliability_idx = 2
+	player.weapon = Weapons.P64
+	var roots: Array[Node3D] = []
+	var st := {}
+	for e in [["bench", "workshop"], ["service", "service_bench"], ["lathe", "lathe_bench"]]:
+		var node := get_tree().get_first_node_in_group(e[1])
+		roots.append(Node3D.new())
+		main.add_child(roots[-1])
+		st[e[0]] = SS.new(e[0], roots[-1], node.get("models"), Callable(), node)
+	var got := {}
+	station("workshop")
+	await frames(3)
+	ui.open("bench")
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	await frames(2)
+	st["bench"].sync(0.1)
+	got["imadło"] = _cuts(st["bench"].bench_gun_node(), "gun_m83__stock")
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "stock", "id": "m83_akms"}))
+	ui._act()
+	st["bench"].sync(0.0)
+	got["nowa kolba"] = _cuts(st["bench"].bench_gun_node(), "gunpart_m83_akms*")
+	got["zdjęta kolba"] = _cuts(st["bench"].mount.outgoing, "gun_m83__stock") if st["bench"].mount != null else -1
+	ui._input(_key_event("menu_left", true))
+	ui.close()
+	Profile.set_fit("m83", "stock", "")
+	station("service_bench")
+	await frames(3)
+	ui.open("service")
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	await frames(2)
+	st["service"].sync(0.1)
+	got["stół konserwacji"] = _cuts(st["service"].holder.find_child("WorkerGun", false, false), "gun_m83__stock")
+	StripView._data["m83"] = views["m83"]
+	var since := Time.get_ticks_msec()
+	while st["service"].strip == null and Time.get_ticks_msec() - since < 15000:      # bryły części wczytują się w tle
+		await get_tree().process_frame
+		st["service"].sync(0.1)
+	got["rozłożona"] = _cuts(st["service"].strip, "*")
+	ui.close()
+	station("lathe_bench")
+	await frames(3)
+	ui.open("lathe")
+	ui._set_grind(true)
+	ui._v_bench._select(ui.LIST.find(Weapons.MACZETA))
+	ui._v_service._start_clean(Weapons.MACZETA)
+	st["lathe"].sync(0.1)
+	got["szlifierka"] = _cuts(st["lathe"].grind_blade, "gun_maczeta__grip")
+	ui._v_service._stop_clean()
+	ui.close()
+	for r in roots:
+		r.queue_free()
+	StripView._data.merge(views, true)
+	Profile.history = kept[0]
+	Profile.fits = kept[1]
+	Scrap.parts = kept[2]
+	Profile.cond = kept[3]
+	Profile.edge = kept[4]
+	Settings.reliability_idx = kept[5]
+	check("nacięcia na broni leżącej na stanowisku, w rękach P-64: %s" % got,
+		got == {"imadło": 4, "nowa kolba": 4, "zdjęta kolba": 4, "stół konserwacji": 4, "rozłożona": 4, "szlifierka": 2})
+
 ## Montaż w świecie (SERVICE_WORK_PLAN.md E5, mount_table.gd): po zatwierdzeniu części na karcie ARMS karta zjeżdża (tryb pracy), `station_act`
 ## niesie „mount|…”, w imadle stoi broń już z nową częścią, a stara wychodzi z kopii sprzed montażu; w trakcie stara część zdjęta, nowa
 ## w drodze, dźwięki stylu (zatrzask magazynka), na końcu nowa w gnieździe, stara leży na filcu (nad blatem, w obrysie ławy, przed bronią),
@@ -4475,9 +4667,8 @@ func _lab_lathe() -> void:
 	lbtn = ui._v_lab.lathe_btns
 	check("szlifierka (L4): etykieta OSTRZE 40%% nad tarczą z czerwoną kropką (%d)" % lbtn.size(), ui._v_lab.lathe_labels.visible and lbtn.size() == 1
 		and String(lbtn[0][1]) == "wheel" and (lbtn[0][0] as Button).text.contains(tr("EDGE")) and (lbtn[0][0] as Button).text.contains("40"))
-	var SS3 := preload("res://scripts/station_state3d.gd")
-	check("szlifierka (L4): `grind|broń` w station_act — odczyt i odrzucenie śmieci", SS3.grind_weapon("grind|%d" % gw) == gw and SS3.grind_weapon("") == -1
-		and SS3.grind_weapon("gun|3") == -1)
+	check("szlifierka (L4): `grind|broń` w station_act — odczyt i odrzucenie śmieci", CleanJob.grind_weapon("grind|%d" % gw) == gw and CleanJob.grind_weapon("") == -1
+		and CleanJob.grind_weapon("gun|3") == -1)
 	ui._v_service._start_clean(gw)
 	await frames(3)
 	await get_tree().process_frame                              # pasek pracy ustawia klatka obrazu, nie krok fizyki

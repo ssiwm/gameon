@@ -11,7 +11,8 @@ extends SceneTree
 ##    a po przełączaniu strojów szybszym niż składanie zostaje jeden; nowy strój przejmuje stan poprzedniego (krew, rany, urobek, wilgoć),
 ##    ma swój kolor, twarz i dodatki, warstwę graczy i po jednej kopii cienia, a w żadnej klatce nie widać dwóch naraz;
 ##  - złom kupiony przez kolegę (`Scrap.changed`) odświeża otwartą kartę;
-##  - art/char3d/gun_points.json zgadza się z modelami.
+##  - art/char3d/gun_points.json zgadza się z modelami;
+##  - nacięcia za elity i bossów (art/char3d/gun_notches.json) leżą na każdej broni z każdą częścią i na swojej części widoku rozłożonego.
 ##   godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --port=24947
 ##   → ostatni wiersz: [BENCH-WORK] PASS / FAIL (n)
 
@@ -742,3 +743,22 @@ func _baked() -> void:
 			if not now[kind].has(key):
 				bad.append("%s: tylko w pliku" % key)
 	_ok(bad.is_empty() and not (now["bounds"] as Dictionary).is_empty(), "%s: %d broni i %d punktów jak w modelach %s" % [shape.BAKED, now["bounds"].size(), now["points"].size(), bad.slice(0, 3)])
+	# nacięcia: każda rysa na powierzchni broni, cały rząd na jednej części widoku rozłożonego
+	var bake: GDScript = load("res://tools/bake_gun_notches.gd")
+	var marks: GDScript = load("res://scripts/gun_notches.gd")
+	var off: Array = []
+	var guns := 0
+	var views := 0
+	for e: Array in bake.variants():
+		var rows: Array = marks.rows_of(e[0], e[1])
+		var gun: Node3D = bake.build(e[0], e[1])
+		if not bake.lies(bake.solids(gun), rows, "on"):
+			off.append("%s %s" % [e[0], e[1]])
+		gun.free()
+		guns += 1
+		if not (e[1] as Array).is_empty() and is_same(rows, marks.rows_of(e[0], [])):
+			continue                                              # ten sam rząd co na broni fabrycznej, sprawdzony przy niej
+		views += 1
+		if not bake.lies(bake.laid_out(e[0], e[1]), rows, "part"):
+			off.append("%s %s w widoku rozłożonym" % [e[0], e[1]])
+	_ok(off.is_empty() and guns > 40 and views > 12, "%s: rysy leżą na %d broniach i na %d rozłożonych %s" % [marks.BAKED, guns, views, off.slice(0, 5)])

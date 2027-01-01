@@ -2663,16 +2663,25 @@ func _t_history() -> void:
 	free_dummies()
 	await frames(2)
 	check("historia: zabicie elity (%s) z M-83 — nacięcie (%d), zabójstwo (%d)" % [elite_kind, elite_notch, Profile.kills("m83")], elite_notch == 1 and Profile.kills("m83") == 1)
-	# model: rysy po obu bokach, głęboka wyższa; gracz niesie liczbę nacięć trzymanej broni
+	# model: po obu bokach tyle rys, ile nacięć, na kolbie, głęboka dłuższa (czy leżą na powierzchni, sprawdza tools/test_bench_work.gd);
+	# gracz niesie liczbę nacięć trzymanej broni
 	var gm := GunModel.build("m83", [], Char3D.gun_info("m83")["muzzle"], 5, 1)
-	var marks: Array = gm.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and (n as MeshInstance3D).mesh is BoxMesh)
-	var tall: float = (marks[0] as Node3D).scale.y if marks.size() > 0 else 0.0
-	var short: float = (marks[1] as Node3D).scale.y if marks.size() > 1 else 0.0
+	var marks := gm.find_children("NotchCut*", "MeshInstance3D", true, false)
+	var tall := 0.0
+	var short := 0.0
+	var ribs := 0
+	for m: MeshInstance3D in marks:
+		var at: PackedVector3Array = m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var one := at.size() / 5
+		ribs += roundi(at.size() / (2.0 * (GunModel.GunNotches.STEPS + 1)))
+		tall = at[0].y - at[one - 1].y
+		short = at[one].y - at[2 * one - 1].y
+	var on_stock: bool = marks.all(func(m: Node) -> bool: return String(m.get_parent().name) == "gun_m83__stock")
 	gm.free()
 	Profile.history = {"m83": {"k": 10, "e": 3, "b": 1}}
 	wc._sync_player()
-	check("historia: model ma %d rys (5 × 2 boki), głęboka wyższa (%.3f > %.3f); gracz niesie nacięcia (%d)" % [marks.size(), tall, short, player.notches],
-		marks.size() == 10 and tall > short and player.notches == 4 + 16 * 1)
+	check("historia: model ma %d rys (5 × 2 boki) na kolbie (%s), głęboka dłuższa (%.3f > %.3f); gracz niesie nacięcia (%d)" % [ribs, on_stock, tall, short, player.notches],
+		ribs == 10 and on_stock and tall > short * 1.3 and short > 0.01 and player.notches == 4 + 16 * 1)
 	Profile.history = hi0
 	await _settle_player()
 

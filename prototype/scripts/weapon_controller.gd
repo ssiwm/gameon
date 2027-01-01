@@ -276,8 +276,7 @@ func notches_of(w: int) -> int:
 	if player == null or player.is_bot or not Weapons.is_valid(w):
 		return 0
 	if is_owner():
-		var key := String(Weapons.def(w).key)
-		return Profile.notches(key) + 16 * Profile.boss_notches(key)
+		return Profile.notch_code(String(Weapons.def(w).key))
 	return int(player.get("notches")) if int(player.weapon) == w else 0
 
 ## Trafienie lokalnego strzelca (Arsenal.weapon_hit): punkty wprawy dla broni, z której padł strzał; awans — komunikat. Zabójstwo — do historii
