@@ -2,7 +2,7 @@ extends "res://scripts/station.gd"
 ## Warsztat w kryjówce (znacznik „h"): ława z imadłem, kowadłem i skrzynką na złom. Gdy lokalny gracz stoi przy niej,
 ## HUD podpowiada [E]; naciśnięcie otwiera panel warsztatu w trybie „bench" (workshop_ui.gd): bronie, części, czyszczenie i zaopatrzenie za złom.
 
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunShape := preload("res://scripts/gun_shape.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 
 const REACH_X := 44.0
@@ -45,7 +45,7 @@ func _build_props(has_models: bool) -> void:
 	ItemsHd.make("workshop", self)
 
 ## Ujęcie ARMS (BENCH_WORLD_PLAN.md B1): kamera świata w 3/4 na broń w imadle, kadr dopasowany do broni ze wszystkimi jej częściami
-## (`GunStage.stable_bounds` — kadr nie skacze przy zmianie części, tylko przy zmianie broni): broń zajmuje FIT_FILL wolnego pasa obok karty.
+## (`GunShape.stable_bounds` — kadr nie skacze przy zmianie części, tylko przy zmianie broni): broń zajmuje FIT_FILL wolnego pasa obok karty.
 const FIT_FILL := 0.86
 const FIT_TALL := 0.55                   ## wysoka broń (kilof): najwyżej tyle wysokości kadru — nad głowicą miejsce na zdejmowanie
 const FIT_FOV := 28.0
@@ -65,7 +65,7 @@ func _arms_key() -> String:
 
 ## Ujęcie 3/4 na broń `key` w imadle dla pasa `band` (od–do szerokości ekranu).
 func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
-	var box: AABB = GunStage.stable_bounds(key)
+	var box: AABB = GunShape.stable_bounds(key)
 	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
 	var th := tan(deg_to_rad(FIT_FOV * 0.5))
 	var dist := maxf(maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect)), box.size.y / (FIT_TALL * 2.0 * th))
@@ -139,7 +139,7 @@ func focus_target() -> Vector3:
 		var st = get_meta("state3d") if has_meta("state3d") and _supply_open() else null
 		var box: AABB = st.items_box() if st != null and st.has_method("items_box") else AABB()
 		return box.get_center() if box.size != Vector3.ZERO else super()
-	var box: AABB = GunStage.stable_bounds(key)
+	var box: AABB = GunShape.stable_bounds(key)
 	return StationShot.target(global_position, models, {"aim_h": TOP_M + 0.012 + box.size.y * 0.5, "aim_x": GUN_X})
 
 ## Podpowiedź paska akcji, gdy warsztat jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.

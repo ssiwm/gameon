@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://scripts/stations/station_view.gd"
 ## Teczka ROZWÓJ (UPGRADES_CLARITY_PLAN.md P1, E1): mapa wszystkich części na jednej karcie — dwie podzakładki teczki, ŁAWA (bronie
 ## podstawowe, części kupowane za złom) i PRACOWNIA (bronie specjalne, części ze zlecenia), po 6 wierszy broni. Wiersz = broń z licznikiem
 ## „3 / 7” i gniazdami z węzłami części (krótkie nazwy `short`), a broń zablokowana — jeden powód zamiast węzłów. Kolor i kształt węzła
@@ -136,7 +136,6 @@ class InfoButton extends Button:
 		if what in [NOTIFICATION_MOUSE_ENTER, NOTIFICATION_MOUSE_EXIT]:
 			queue_redraw()
 
-var ui
 var body: VBoxContainer
 var sub := 0                          ## 0 — ŁAWA, 1 — PRACOWNIA
 var row := 0                          ## wybrany wiersz broni w podzakładce
@@ -158,9 +157,6 @@ var _s_next: Label
 var _act: Button
 var _strip: VBoxContainer             ## pas wybranej części (miękkie przejście przy zmianie części)
 var _info: Button                     ## „i” — karta „Jak ulepszać broń” (Upgrades.guide_*; to samo [V])
-
-func _init(panel) -> void:
-	ui = panel
 
 func keys() -> Array:
 	return LAB_KEYS if sub == 1 else BENCH_KEYS
@@ -189,12 +185,12 @@ func build() -> VBoxContainer:
 	inner.add_child(_head)
 	_summary = Pen.typed("", 8, UiTheme.INK_MUTED)
 	inner.add_child(_summary)
-	inner.add_child(ui._paper_rule())
+	inner.add_child(Widgets.paper_rule())
 	_rows_box = VBoxContainer.new()
 	_rows_box.add_theme_constant_override("separation", 2)
 	inner.add_child(_rows_box)
 	_row_pool = RowPool.new(_rows_box)
-	inner.add_child(ui._paper_rule())
+	inner.add_child(Widgets.paper_rule())
 	var strip := VBoxContainer.new()                          # pas wybranej części
 	_strip = strip
 	strip.add_theme_constant_override("separation", 1)
@@ -235,7 +231,7 @@ func build() -> VBoxContainer:
 	_act.add_theme_font_size_override("font_size", 10)
 	_act.pressed.connect(act)
 	inner.add_child(_act)
-	var paper: Control = ui._paper(inner)
+	var paper: Control = ui._v_fx._paper(inner)
 	paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(paper)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL       # korpus wypełnia przewijany pas (ScrollContainer rozciąga tylko EXPAND)
@@ -495,8 +491,8 @@ func act() -> void:
 		Upgrades.Stage.OWNED, Upgrades.Stage.FITTED:
 			var li: int = ui.LIST.find(w)
 			if li >= 0:
-				ui._select(li)
-				ui._opt = (ui._options(w) as Array).find({"slot": String(p["slot"]), "id": id})
+				ui._v_bench._select(li)
+				ui._opt = (ui._v_bench._options(w) as Array).find({"slot": String(p["slot"]), "id": id})
 				ui._set_page(0)
 
 ## Klawisze teczki: w górę / w dół — broń, w lewo / w prawo — część, 1 / 2 — ŁAWA / PRACOWNIA. true — obsłużone.

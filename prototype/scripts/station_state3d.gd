@@ -1258,7 +1258,7 @@ func face_items(eye: Vector3) -> void:
 		piv.rotation.y = yaw
 		piv.position = base
 
-## Poświata wybranego przedmiotu (shader gniazd ARMS, GunStage.GLOW_SHADER); „Reduce effects” — bez.
+## Poświata wybranego przedmiotu (shader gniazd ARMS, GunShape.GLOW_SHADER); „Reduce effects” — bez.
 func _glow_items() -> void:
 	_glow_mat()
 	for k in _item_nodes:
@@ -1749,11 +1749,11 @@ func _dogtag(kit: Node3D, callsign: String) -> void:
 	l.position = Vector3(TAG_HOOK.x, face_y, DOOR_IN - 0.0065)
 	kit.add_child(l)
 
-## Poświata wybranego (shader gniazd ARMS, GunStage.GLOW_SHADER) — wspólna dla przedmiotów na blacie i szafki.
+## Poświata wybranego (shader gniazd ARMS, GunShape.GLOW_SHADER) — wspólna dla przedmiotów na blacie i szafki.
 func _glow_mat() -> ShaderMaterial:
 	if _item_glow == null:
 		_item_glow = ShaderMaterial.new()
-		_item_glow.shader = PipeWarm.shader(preload("res://scripts/gun_stage.gd").GLOW_SHADER)
+		_item_glow.shader = PipeWarm.shader(preload("res://scripts/gun_shape.gd").GLOW_SHADER)
 		_item_glow.set_shader_parameter("strength", 0.2)
 	return _item_glow
 

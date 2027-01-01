@@ -40,7 +40,7 @@ var xp := 0
 var completed: Dictionary = {}                ## id misji → true (pierwsze ukończenie daje bonus)
 var look := 0                                 ## wygląd (Look.code): płeć × strój; kosmetyka, odblokowywana poziomem
 var equipped: Array = ["", ""]                ## id perków w slotach 0–1 ("" = pusty)
-var fits: Dictionary = {}                     ## klucz broni → {gniazdo: id części | "" (fabryczny)}; brak wpisu = pierwsza odblokowana część (parts.gd)
+var fits: Dictionary = {}                     ## klucz broni → {gniazdo: id części | "" (fabryczny)}; brak wpisu = element fabryczny (`fitted`)
 var target_done := ""                        ## ostatni cel, który stał się gotowy (raport po misji, E5); target_done_ms — kiedy
 var target_done_ms := -1
 var target := ""                             ## cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, D4): id jednej części albo "" — per postać, znika, gdy część jest gotowa

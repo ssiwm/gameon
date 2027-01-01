@@ -67,11 +67,11 @@ static func ground() -> Array:
 
 ## Kryjówka: ława i jej karty, prasa, laboratorium, potem strzelnica.
 static func hub() -> Array:
-	var stage := load("res://scripts/gun_stage.gd") as GDScript
+	var shape := load("res://scripts/gun_shape.gd") as GDScript
 	var clean := load("res://scripts/clean_job.gd") as GDScript
 	var strip := load("res://scripts/strip_view.gd") as GDScript
 	var out := [
-		GUN, stage.GLOW_SHADER, clean.DIRT_SHADER,                                     # broń na karcie ławy
+		GUN, shape.GLOW_SHADER, clean.DIRT_SHADER,                                     # broń w imadle i na płótnie: poświata części, brud
 		[ITEM, true], ["std", true], [CRATE, true], [GUN, true],                       # przygaszone, zanim się je zamówi: pudełko na prasie, część w laboratorium
 		"std cull_mode=2 vertex_color_use_as_albedo=1",                                # broń rozłożona na części: materiał z pliku modelu, na który czeka wczytanie
 		strip.STEEL_SHADER, strip.SOOT_SHADER, strip.SHEET_SHADER, clean.OIL_SHADER,

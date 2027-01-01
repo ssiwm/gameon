@@ -209,7 +209,7 @@ godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots
 godot --headless --path prototype -s tools/test_away_pause.gd  # pauza solo po utracie okna, rozłączeniu pada i pod nakładką Steam (away_pause.gd)
 godot --headless --path prototype -s tools/test_steam_state.gd  # menu i lobby pokazują prawdziwy stan Steama, a Steam włączony po starcie gry łączy się sam (steam_net.gd)
 godot --headless --path prototype -s tools/test_steam_join.gd  # dołączanie przez Steama i zaproszenia (steam_net.gd, steam_invite.gd): powód każdej nieudanej próby, WSTECZ, pytanie w trakcie gry, zaproszenie czekające na PRZYGOTOWANIE; dwie gry łączą się naprawdę (Steam udawany)
-godot --headless --path prototype -s tools/test_static_names.gd  # statyczna funkcja o nazwie metody silnika (`reset_state`, `duplicate`…) nigdy się nie wykona przez `const X := preload`; po dodaniu `static func`
+godot --headless --path prototype -s tools/test_static_names.gd  # statyczna funkcja o nazwie metody silnika (`reset_state`, `duplicate`…) nigdy się nie wykona przez `const X := preload`; po dodaniu `static func`. Także pola i funkcje, których nie ma w panelu stanowisk (`workshop_ui.gd`, `gunsmith_panel.gd`, `stations/`) — po zmianie nazw w panelu
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)
 godot --headless --path prototype -s tools/test_note_contrast.gd  # kontrast i jasność papieru notatek (ciemna…
 godot --headless --path prototype -s tools/test_colorblind.gd  # filtr „Color vision” (colorblind_fx.gd): pary kolorów z gry w oku z zaburzeniem, szarości, jasność; po zmianie koloru, który coś znaczy; macierze: tools/colorblind_fit.py

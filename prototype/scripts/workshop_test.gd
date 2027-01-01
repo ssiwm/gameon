@@ -6,7 +6,7 @@ const Parts := preload("res://scripts/parts.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunShape := preload("res://scripts/gun_shape.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
@@ -17,7 +17,6 @@ const Char3D := preload("res://scripts/char3d.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const NearGun := preload("res://scripts/near_gun.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
-const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -291,7 +290,7 @@ func _stage_words() -> void:
 		station("workshop")
 		await frames()
 		ui.open("bench")
-		ui._select(ui.LIST.find(Weapons.M83))
+		ui._v_bench._select(ui.LIST.find(Weapons.M83))
 		ui._set_page(0)
 		ui._bench_slot = "feed"
 		ui._refresh()
@@ -329,7 +328,7 @@ func _stage_words() -> void:
 		station("lab_bench")
 		await frames()
 		ui.open("lab")
-		ui._select(ui.LIST.find(Weapons.LR7))
+		ui._v_bench._select(ui.LIST.find(Weapons.LR7))
 		ui._refresh()
 		await frames(2)
 		var tag := Upgrades.tag(lens)
@@ -358,12 +357,12 @@ func _stage_words() -> void:
 	station("workshop")
 	await frames()
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	ui._set_page(0)
 	ui._bench_slot = "feed"
 	ui._refresh()
-	for i in (ui._options(Weapons.M83) as Array).size():
-		if String(ui._options(Weapons.M83)[i].get("id", "")) == drum:
+	for i in (ui._v_bench._options(Weapons.M83) as Array).size():
+		if String(ui._v_bench._options(Weapons.M83)[i].get("id", "")) == drum:
 			ui._opt = i
 	ui._refresh()
 	await frames(2)
@@ -400,7 +399,7 @@ func _dev_board() -> void:
 	station("workshop")
 	await frames()
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	ui._set_page(4)
 	await frames(3)
 	var dev = ui._v_dev
@@ -584,7 +583,7 @@ func _one_commit() -> void:
 	station("workshop")
 	await frames()
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	ui._set_page(4)
 	await frames()
 	var pool: RowPool = dev._row_pool
@@ -683,9 +682,9 @@ func _station_focus() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	var bb: Vector2 = ui.focus_band()                       # BENCH_WORLD_PLAN.md B1: karta ARMS z boku, broń w imadle w pasie obok
-	check("ława ARMS z boku (B1): wolny pas %.2f–%.2f na broń w imadle, zasłona tylko pod kartą, podgląd bez renderu, nagłówek w dwóch wierszach"
-		% [bb.x, bb.y], bb.x == 0.0 and bb.y > 0.5 and bb.y < 0.72 and not ui._shade.full and ui._workbench.world and not ui._workbench.stage.visible
-		and ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._head2.visible)
+	check("ława ARMS z boku (B1): wolny pas %.2f–%.2f na broń w imadle, zasłona tylko pod kartą, etykiety gniazd nad światem, nagłówek w dwóch wierszach"
+		% [bb.x, bb.y], bb.x == 0.0 and bb.y > 0.5 and bb.y < 0.72 and not ui._shade.full
+		and ui._workbench._overlay.get_parent() == ui._world_slots and ui._head2.visible)
 	ui.close()
 
 ## Praca przy stole (WORKSHOP_IMMERSION_PLAN.md R2): otwarta karta ustawia replikowane `player.station`, postać podchodzi do lewego końca stołu
@@ -1438,15 +1437,13 @@ func _target_goal() -> void:
 	Profile.target = coil
 	station("workshop")
 	await frames()
-	# odprawa i tablica zadań
+	# odprawa
 	var brief := Upgrades.briefing_line(coil)
 	Scrap.samples = 0
 	var brief_short := Upgrades.briefing_line(coil)
 	Scrap.samples = 9
 	check("E4: wiersz odprawy „%s”; brak próbek dopisuje, skąd je wziąć" % brief_short, brief.begins_with(tr("TARGET — %s: %s") % [Upgrades.part_name(coil), ""])
 		and Upgrades.stage(coil) == Upgrades.Stage.ORDER and brief_short.contains(tr("Elites, bosses and side goals drop samples.")) and Upgrades.briefing_line("") == "")
-	var qs: String = ui._queue_summary()
-	check("E4: tablica zadań zaczyna się od celu", qs.begins_with(Upgrades.briefing_line(coil)))
 	# D5: połowa losowań znajdziek z broni celu
 	var pool: Array = Scrap.find_candidates()
 	var lr7_in := pool.filter(func(id) -> bool: return String(Parts.get_part(String(id))["weapon"]) == "lr7")
@@ -1527,8 +1524,8 @@ func _first_steps() -> void:
 	station("workshop")
 	ui.open("bench")
 	var kinds: Array = ui._supply_kinds()
-	check("zużycie OFF: ława nie sprzedaje zestawu do czyszczenia", not ui._sup_list().has(kinds.find("cleankit")) and ui._sup_list().has(kinds.find("medkit")))
-	check("nowa drużyna: ława pokazuje M-83 z polecaną częścią pod kursorem", int(ui.LIST[ui._sel]) == Weapons.M83 and ui._opt >= 0 and String(ui._options(Weapons.M83)[ui._opt]["id"]) == ui.FIRST_PICK and ui._bench_slot == "feed")
+	check("zużycie OFF: ława nie sprzedaje zestawu do czyszczenia", not ui._v_supply._sup_list().has(kinds.find("cleankit")) and ui._v_supply._sup_list().has(kinds.find("medkit")))
+	check("nowa drużyna: ława pokazuje M-83 z polecaną częścią pod kursorem", int(ui.LIST[ui._sel]) == Weapons.M83 and ui._opt >= 0 and String(ui._v_bench._options(Weapons.M83)[ui._opt]["id"]) == ui.FIRST_PICK and ui._bench_slot == "feed")
 	var pick_part: Dictionary = Parts.get_part(ui.FIRST_PICK)
 	check("nowa drużyna: stać ją na polecaną część po udanej 1.1 (koszt %d)" % int(pick_part["cost"]), int(pick_part["cost"]) <= 180 and String(pick_part["weapon"]) == "m83")
 	check("nowa drużyna: komunikat o pierwszym zakupie", ui._msg.text != "")
@@ -1562,7 +1559,7 @@ func _first_steps() -> void:
 	Scrap.parts = {"m83_rpk40": true}
 	station("workshop")
 	ui.open("bench")
-	check("po pierwszej części ława nic nie poleca", ui._first_pick() == "" and ui._opt == -1)
+	check("po pierwszej części ława nic nie poleca", ui._v_bench._first_pick() == "" and ui._opt == -1)
 	ui.close()
 	# zużycie włączone
 	Settings.reliability_idx = 1
@@ -1572,7 +1569,7 @@ func _first_steps() -> void:
 	station("workshop")
 	ui.open("bench")
 	kinds = ui._supply_kinds()
-	check("zużycie ON: ława sprzedaje zestaw do czyszczenia", ui._sup_list().has(kinds.find("cleankit")))
+	check("zużycie ON: ława sprzedaje zestaw do czyszczenia", ui._v_supply._sup_list().has(kinds.find("cleankit")))
 	ui.close()
 	Arsenal.throw_sel = Throwables.ORDER.find("medkit")
 	Arsenal.cycle_throwable()
@@ -1594,9 +1591,9 @@ func _ui() -> void:
 	Scrap.unlocked[Weapons.GNIEW4] = true                  # LAB_CLARITY_PLAN.md D2: zakładki tylko kupionych broni specjalnych
 	ui._refresh()
 	var lab_n := Scrap.LAB_WEAPONS.filter(func(k) -> bool: return Scrap.is_unlocked(Weapons.index_of(String(k)))).size()
-	check("pracownia ukrywa broń bez operacji (zakładki %d = kupione specjalne %d)" % [ui._tiles.filter(func(t: Control) -> bool: return t.visible).size(), lab_n],
-		ui._tiles.filter(func(t: Control) -> bool: return t.visible).size() == lab_n and not ui._tiles[0].visible)
-	ui._select(ui.LIST.find(Weapons.GNIEW4))
+	var lab_tabs: Array = ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible)
+	check("pracownia ukrywa broń bez operacji (zakładki %d = kupione specjalne %d)" % [lab_tabs.size(), lab_n], lab_tabs.size() == lab_n and not ui._v_bench._arms_list().has(0))
+	ui._v_bench._select(ui.LIST.find(Weapons.GNIEW4))
 	ui.close()
 	ui.open("lab")
 	check("wybór zapamiętany osobno dla stanowiska", int(ui.LIST[ui._sel]) == Weapons.GNIEW4)
@@ -1607,26 +1604,24 @@ func _ui() -> void:
 	station("lathe_bench")
 	ui.open("lathe")
 	check("tokarka wybiera broń z gotowym schematem", int(ui.LIST[ui._sel]) == Weapons.LR7)
-	check("podsumowanie pokazuje schemat i miejsce odbioru dostawy", ui._queue_summary().contains(tr("RELOADING PRESS")) and ui._queue_summary().contains("%s: %s" % [tr(String(Parts.get_part("lr7_coil")["name"])), Upgrades.stage_line("lr7_coil", Upgrades.stage("lr7_coil"))]))
 	ui.close()
 	station("workshop")
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.SPREAD12))
+	ui._v_bench._select(ui.LIST.find(Weapons.SPREAD12))
 	wc.loaded[Weapons.SPREAD12] = 1
 	ui._refresh()
-	check("porównanie używa amunicji z magazynka", ui._d_tag.text.contains(Ammo.name_of("12g", 1)))
+	check("porównanie używa amunicji z magazynka", String(ui._workbench._payload["meta"]).contains(Ammo.name_of("12g", 1)))
 	var card := func() -> Array:                            # napisy na widocznej karcie ewidencyjnej, bez dopisku oceny („Magazynek · Zysk”)
 		return ui._workbench._summary.find_children("*", "Label", true, false).map(func(c: Label) -> String: return c.text.get_slice(" · ", 0))
 	ui._workbench._toggle_details()                         # pełna tabela parametrów
 	var labels: Array = card.call()
-	var metrics: Array = ui._comparison_rows(wc.def_of(Weapons.SPREAD12)).map(func(row: Array) -> String: return String(row[0]))
+	var metrics: Array = ui._v_bench._comparison_rows(wc.def_of(Weapons.SPREAD12)).map(func(row: Array) -> String: return String(row[0]))
 	check("porównanie zawiera dobycie, celność, przebicie, grzanie i masę zestawu", metrics.has(tr("Draw")) and metrics.has(tr("Spread")) and metrics.has(tr("Penetration")) and metrics.has(tr("Heating")) and labels.has(tr("Kit mass")))
 	check("otwarcie ławy pokazuje aktualny montaż i pełne statystyki", ui._opt == -1 and labels.has(tr("Damage")) and not ui._workbench._payload["preview"])
-	ui._pick_opt(ui._options(Weapons.SPREAD12).find({"slot": "feed", "id": "sp12_drum30"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.SPREAD12).find({"slot": "feed", "id": "sp12_drum30"}))
 	ui._workbench._toggle_details()
 	labels = card.call()
 	check("jawny podgląd pokazuje zmiany zamiast niezmienionych statystyk", labels.has(tr("Magazine")) and not labels.has(tr("Damage")) and ui._workbench._payload["preview"])
-	check("odblokowane części odróżnione od zamontowanych", ui._d_tag.text.contains(tr("  ·  UNLOCKED %d / %d") % [Scrap.parts_owned(Weapons.SPREAD12), Parts.of("spread12").size()]) and ui._d_tag.text.contains(tr("  ·  FITTED %d") % Parts.decode("spread12", Profile.fit_code(Weapons.SPREAD12)).size()))
 	check("długi panel mieści się w przewijanym korpusie", ui._arms_body.get_parent() is ScrollContainer)
 	check("główna akcja pozostaje poza przewijaną treścią", ui._action.get_parent() == ui._arms_body.get_parent().get_parent() and ui._action.visible)
 	ui.close()
@@ -1646,13 +1641,11 @@ func _ui() -> void:
 	check("rendery przedmiotów: 40 mm bez modelu zostaje przy ikonie", ItemIcon.render_model("ammo_40buck") == "" and ItemIcon.render_model("frag") == "frag")
 	station("pyro_bench")
 	ui.open("pyro")
-	var frag_tile: Control = ui._sup_tiles[ui._supply_kinds().find("frag")]
-	check("granat odłamkowy ma render modelu (kafel zostaje dla kodu odświeżania)", ItemIcon.render_of(String(frag_tile.icon_node.kind)) != null and frag_tile.visible)
-	# korpus kart (STATION_CARDS_PLAN.md E1): tabliczka, światło jako kursor, VU w skali HUD, stany dźwigni akcji
+	# korpus kart (STATION_CARDS_PLAN.md E1): tabliczka i stany dźwigni akcji
 	check("tabliczka stanowiska: numer i radziecki numer inwentarzowy", ui._plate.code.text == "04" and ui._plate.sub.text.contains("86/0104") and ui._title.text == tr("PYROTECHNICS"))
 	var noise_row := _form_row(ui, "noise")
-	check("pirotechnika (PYRO_CLARITY_PLAN.md D5): hałas granatu wierszem HAŁAS „%s”, bez VU" % (noise_row.value.text if noise_row != null else "—"),
-		noise_row != null and noise_row.value.text == UiTheme.num_text(Codex.noise_text("frag")) and not ui._s_vu.is_visible_in_tree())
+	check("pirotechnika (PYRO_CLARITY_PLAN.md D5): hałas granatu wierszem HAŁAS „%s”" % (noise_row.value.text if noise_row != null else "—"),
+		noise_row != null and noise_row.value.text == UiTheme.num_text(Codex.noise_text("frag")))
 	var bank0 := Scrap.bank
 	Scrap.bank = 0
 	ui._refresh()
@@ -1664,8 +1657,6 @@ func _ui() -> void:
 	ui.close()
 	var StationNoise := preload("res://scripts/station_noise.gd")
 	check("StationNoise: progi skali = progi NoiseMgr (jak w HUD)", StationNoise.ticks().map(func(r: Array) -> float: return float(r[0])) == [NoiseMgr.SLEEP_THRESHOLD / 100.0, NoiseMgr.UNEASY_THRESHOLD / 100.0, NoiseMgr.AWAKE_THRESHOLD / 100.0])
-	check("StationNoise: granat = N_GRENADE, mina i ładunek z danych przedmiotu", StationNoise.item_noise("frag") == NoiseMgr.N_GRENADE and StationNoise.item_noise("mine") == float(Throwables.KINDS["mine"]["noise"])
-		and StationNoise.item_noise("scanner") == 0.0 and StationNoise.count_to(NoiseMgr.N_GRENADE, NoiseMgr.UNEASY_THRESHOLD) == 3)
 	var m83 := Weapons.def_build(Weapons.M83, Weapons.build_of(0, 0))
 	var m83_us := Weapons.def_build(Weapons.M83, Weapons.build_of(Ammo.from_kind("ammo_us")["t"], 0))
 	var lv := StationNoise.mag_level(m83)
@@ -1702,12 +1693,12 @@ func _ui() -> void:
 	station("press_bench")
 	await frames(2)
 	ui.open("press")
-	ui._select_supply(ui._supply_kinds().find("ammo_us"))
+	ui._v_supply._select_supply(ui._supply_kinds().find("ammo_us"))
 	await frames(3)
 	var sv = ui._v_supply
-	check("prasa (P1, D1): karta stałej szerokości z boku, kartka zamiast regału, matryc i wskaźnika hałasu",
+	check("prasa (P1, D1): karta stałej szerokości z boku, zakładki kalibrów nad kartką z wierszami naboi",
 		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and sv.press_col.is_visible_in_tree()
-		and not ui._shelves.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree() and not ui._s_side.is_visible_in_tree())
+		and sv.press_tabs.is_visible_in_tree() and not sv.pyro_tabs.is_visible_in_tree())
 	var seen: Array = []
 	for n in ui._card.find_children("*", "Control", true, false):
 		if (n is Label or n is Button) and (n as Control).is_visible_in_tree():
@@ -1741,7 +1732,7 @@ func _ui() -> void:
 	var owned_ok: bool = tabs.all(func(c: String) -> bool: return not sv._cal_users(c).is_empty() or sv.press_kinds(c).any(func(k: String) -> bool: return Scrap.ordered(k) > 0 or int(Scrap.deliveries.get(k, 0)) > 0))
 	check("prasa (D2): zakładki %s = kalibry kupionej broni %s" % [str(tabs), str(sv.press_shown_cals())], tabs == sv.press_shown_cals() and owned_ok and tabs.has(cal))
 	# stan prasy: ZAMÓWIONO, „Prasa 1 / 3”, dostawa — czerwony róg zakładki i zielony odbiór
-	ui._select_supply(ui._supply_kinds().find("ammo_us"))
+	ui._v_supply._select_supply(ui._supply_kinds().find("ammo_us"))
 	Arsenal.stock["ammo_us"] = 0
 	Scrap.request_order("ammo_us")
 	ui._refresh()
@@ -1812,22 +1803,20 @@ func _ui() -> void:
 	station("pyro_bench")
 	await frames(2)
 	ui.open("pyro")
-	ui._select_supply(ui._supply_kinds().find("frag"))
+	ui._v_supply._select_supply(ui._supply_kinds().find("frag"))
 	await frames(3)
 	var pv = ui._v_supply
-	check("pirotechnika (P1, D1): karta stałej szerokości z boku, zakładki grup nad kartką, bez skrzyni, VU, „nazwa · rodzaj” i tabeli zapasu",
+	check("pirotechnika (P1, D1): karta stałej szerokości z boku, zakładki grup nad kartką",
 		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and pv.pyro_tabs.is_visible_in_tree()
-		and not pv.press_tabs.is_visible_in_tree() and not ui._crate.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree()
-		and not ui._s_tag.is_visible_in_tree() and not ui._s_icon.visible)
+		and not pv.press_tabs.is_visible_in_tree())
 	var prows: Array = pv.press_rows.get_children()
 	var row_end := func(k: String, tail: String) -> bool: return prows.any(func(b: Button) -> bool: return String(b.get_meta("kind")) == k and b.text.ends_with(tail))
 	check("pirotechnika (D1, D3): nagłówek KARTA WYDANIA, wiersz na granat (%d) z jednym stanem — kup / komplet" % prows.size(),
 		pv.press_head.title.text == tr("PYROTECHNICS ISSUE CARD") and prows.size() == pv.pyro_kinds("grenades").size()
 		and row_end.call("frag", tr("buy +1 · %d scrap") % Throwables.price_of("frag")) and row_end.call("smoke", tr("full · the squad cannot carry more")))
 	var fz: Array = ui._s_fuse.find_children("*", "Button", true, false)
-	check("pirotechnika (D4): zapalnik jednym wierszem — %d czasy, wybrany = ustawienie drużyny, bez pokrętła" % fz.size(),
-		fz.size() == (Throwables.FUSES["frag"] as Array).size() and bool(fz[Scrap.fuse_index("frag")].get_meta("sel"))
-		and not ui._s_fuse.find_children("*", "Control", true, false).any(func(c: Node) -> bool: return c.get_script() == SupplyArtRef.FuseDial))
+	check("pirotechnika (D4): zapalnik jednym wierszem — %d czasy, wybrany = ustawienie drużyny" % fz.size(),
+		fz.size() == (Throwables.FUSES["frag"] as Array).size() and bool(fz[Scrap.fuse_index("frag")].get_meta("sel")))
 	check("pirotechnika (D5): schemat wybuchu raz, pod nazwą zdanie roli, bez opisu z liczbami",
 		ui._s_blast.visible and ui._s_blast.kind == "frag" and String(ui._s_blast.lines[1]) == tr("squad mate: hurt")
 		and pv.press_sub.text == tr(String(Throwables.KINDS["frag"]["role"])) and not ui._s_text.is_visible_in_tree())
@@ -1848,7 +1837,7 @@ func _ui() -> void:
 	await frames(1)
 	var gtabs: Array = pv.pyro_tabs.get_children().filter(func(t: Control) -> bool: return t.visible).map(func(t: Control) -> String: return String(t.get_meta("group")))
 	check("pirotechnika (D2): bez WRATH-4 zakładki %s bez 40 MM, linijka „%s”" % [str(gtabs), pv.press_more.text],
-		gtabs == ["grenades", "charges"] and pv.press_more.visible and pv.press_more.text.contains("40 mm") and not ui._sup_list().has(ui._supply_kinds().find("ammo_40buck")))
+		gtabs == ["grenades", "charges"] and pv.press_more.visible and pv.press_more.text.contains("40 mm") and not ui._v_supply._sup_list().has(ui._supply_kinds().find("ammo_40buck")))
 	Scrap.unlocked = keep_punl.duplicate()
 	for id in ui.LIST:
 		if String(Weapons.base_def(int(id)).caliber) == "40mm":
@@ -1860,7 +1849,7 @@ func _ui() -> void:
 		String(ui._supply_kinds()[ui._sup_sel]) == "ammo_40buck" and pv.press_head.code.text == tr("Press %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS]
 		and pv.press_sub.text.contains("WRATH-4") and not ui._s_blast.visible and ui._s_text.is_visible_in_tree())
 	# D6–D7: przedmioty zakładki na blacie (u pracującego lokalnie), przygaszone bez zapasu, etykiety; nabój 40 mm z paskiem rodzaju
-	var pyst = ui._bench_state()
+	var pyst = ui._station_state()
 	var pyroot: Node3D = null
 	var pymeta = null
 	var pyro_st: Node = get_tree().get_first_node_in_group("pyro_bench")
@@ -2125,13 +2114,13 @@ func _key_grammar() -> void:
 			ui._set_grind(mode == "grind")
 		ui._refresh()
 		await frames(1)
-		var arms: Array = ui._arms_list()
+		var arms: Array = ui._v_bench._arms_list()
 		var sel0: int = ui._sel
 		ui._input(_key_event("menu_right", true))
 		if arms.size() > 1 and ui._sel == sel0:
 			bad.append("%s: [D] nie zmienia broni (%d zakładek)" % [mode, arms.size()])
 		var sel1: int = ui._sel
-		var n_opts: int = ui._options(int(ui.LIST[sel1])).size()
+		var n_opts: int = ui._v_bench._options(int(ui.LIST[sel1])).size()
 		var opt0: int = ui._opt
 		ui._input(_key_event("menu_down", true))
 		if ui._sel != sel1:
@@ -2178,8 +2167,8 @@ func _key_grammar() -> void:
 	ui._input(_key_event("menu_slot_2", true))
 	if ui._sel == b_sel:
 		bad.append("ława: [2] nie zmienia broni")
-	var arms_n: int = ui._arms_list().size()
-	var pos0: int = ui._arms_list().find(ui._sel)
+	var arms_n: int = ui._v_bench._arms_list().size()
+	var pos0: int = ui._v_bench._arms_list().find(ui._sel)
 	for val in [0.2, 0.7, 0.9, 1.0, 0.8, 0.45, 0.65, 0.1, 0.95]:         # dwa pociągnięcia: 0,45 → 0,65 bez puszczenia poniżej progu to nie nowe
 		var mo := InputEventJoypadMotion.new()
 		mo.axis = JOY_AXIS_TRIGGER_RIGHT
@@ -2189,7 +2178,7 @@ func _key_grammar() -> void:
 	mo0.axis = JOY_AXIS_TRIGGER_RIGHT
 	mo0.axis_value = 0.0
 	ui._input(mo0)
-	var steps := posmod(ui._arms_list().find(ui._sel) - pos0, arms_n)
+	var steps := posmod(ui._v_bench._arms_list().find(ui._sel) - pos0, arms_n)
 	if arms_n > 2 and steps != 2:
 		bad.append("ława: RT — %d kroków broni z dwóch pociągnięć (zbocze i histereza Actions.TRIG_ON / TRIG_OFF)" % steps)
 	ui.close()
@@ -2315,13 +2304,10 @@ func _layout() -> void:
 							await get_tree().process_frame
 						_layout_check(ui, "%s %s/4 sub %d" % [loc, mode, sub_i], bad)
 					continue
-				var count: int = {0: ui._tiles.size(), 1: ui._sup_tiles.size(), 2: ui._perk_tiles.size(), 3: ui._look_tiles.size()}[int(page)]
-				for i in count:
-					var tiles: Array = [ui._tiles, ui._sup_tiles, ui._perk_tiles, ui._look_tiles][int(page)]
-					if not (tiles[i] as Control).visible:
-						continue
+				var items: Array = [ui._v_bench._arms_list(), ui._v_supply._sup_list(), _shown(ui._perk_tiles), _shown(ui._look_tiles)][int(page)]
+				for i in items:
 					match int(page):
-						0: ui._select(i)
+						0: ui._v_bench._select(i)
 						1: ui._sup_sel = i
 						2: ui._perk_sel = i
 						3: ui._look_sel = i
@@ -2376,8 +2362,8 @@ func _service_layout(bad: Array) -> void:
 			station("service_bench")
 			await frames()
 			ui.open("service")
-			for i in ui._arms_list():
-				ui._select(int(i))
+			for i in ui._v_bench._arms_list():
+				ui._v_bench._select(int(i))
 				for f in 3:
 					await get_tree().process_frame
 				_layout_check(ui, "%s konserwacja skala %d #%d" % [loc, si, i], bad)
@@ -2386,12 +2372,12 @@ func _service_layout(bad: Array) -> void:
 				station(pair[0])
 				await frames()
 				ui.open(pair[1])
-				for i in ui._arms_list().slice(0, 4):
-					ui._select(int(i))
-					var ops: Array = ui._options(int(ui.LIST[int(i)]))
+				for i in ui._v_bench._arms_list().slice(0, 4):
+					ui._v_bench._select(int(i))
+					var ops: Array = ui._v_bench._options(int(ui.LIST[int(i)]))
 					for o in [ui._opt, ops.size() / 2]:
 						if int(o) >= 0 and int(o) < ops.size():
-							ui._pick_opt(int(o))
+							ui._v_bench._pick_opt(int(o))
 						for f in 3:
 							await get_tree().process_frame
 						_layout_check(ui, "%s %s skala %d #%d" % [loc, pair[1], si, i], bad)
@@ -2476,27 +2462,26 @@ func _supply_clarity() -> void:
 	var arms_icon: Control = arms_tab.get_child(1)
 	var arms_name: Label = arms_tab.get_child(2)
 	var arms_state: Label = arms_tab.get_child(3)
-	var tabs: Array = ui._sup_list().map(func(i: int) -> Button: return ui._sup_tiles[i])
+	var tabs: Array = ui._v_supply._sup_list().map(func(i: int) -> Button: return ui._sup_tiles[i])
 	var odd: Array = []
 	var prev_y := -INF
-	for t: Button in tabs:
+	for t: Widgets.TabButton in tabs:
 		var ic: Control = t.icon_node
 		if t.size != arms_tab.size or Rect2(ic.position, ic.size) != Rect2(arms_icon.position, arms_icon.size) or t.name_label.position != arms_name.position \
-				or t.state_label.position != arms_state.position or not t.has_meta("tab") or t.name_label.get_theme_font_size("font_size") != arms_name.get_theme_font_size("font_size") \
+				or t.state_label.position != arms_state.position or t.name_label.get_theme_font_size("font_size") != arms_name.get_theme_font_size("font_size") \
 				or t.state_label.get_theme_font_size("font_size") != arms_state.get_theme_font_size("font_size"):
-			odd.append("%s %s ikona %s" % [t.kind, str(t.size), str(Rect2(ic.position, ic.size))])
+			odd.append("%s %s ikona %s" % [t.name_label.text, str(t.size), str(Rect2(ic.position, ic.size))])
 		if t.global_position.y <= prev_y or absf(t.global_position.x - (tabs[0] as Button).global_position.x) > 0.5:
-			odd.append("%s poza kolumną" % t.kind)
+			odd.append("%s poza kolumną" % t.name_label.text)
 		prev_y = t.global_position.y
 	check("Z1: lista przedmiotów = zakładki listy broni (%s, ikona %s, nazwa %s, stan %s) w jednej kolumnie %s" % [str(arms_tab.size), str(Rect2(arms_icon.position, arms_icon.size)),
 		str(arms_name.position), str(arms_state.position), str(odd)], odd.is_empty() and tabs.size() == 3 and arms_tab.custom_minimum_size == Widgets.TAB_SIZE)
-	var lit: Array = tabs.filter(func(t: Button) -> bool: return (t.get_meta("tab") as Widgets.SideTab).lit)
-	var medkit: Button = ui._sup_tiles[ui._supply_kinds().find("medkit")]
-	ui._select_supply(ui._supply_kinds().find("medkit"))
+	var lit: Array = tabs.filter(func(t: Widgets.TabButton) -> bool: return t.back.lit)
+	var medkit: Widgets.TabButton = ui._sup_tiles[ui._supply_kinds().find("medkit")]
+	ui._v_supply._select_supply(ui._supply_kinds().find("medkit"))
 	await _settle(ui, 2)
 	check("Z1: wybrana zakładka wysunięta (jedna), zapas w linii stanu „%s”" % medkit.state_label.text,
-		lit.size() == 1 and (medkit.get_meta("tab") as Widgets.SideTab).lit and medkit.state_label.text == "%d / %d" % [Arsenal.get_throwable("medkit"), int(Throwables.KINDS["medkit"]["max"])]
-		and not medkit.price_label.visible and not medkit.bar.visible)
+		lit.size() == 1 and medkit.back.lit and medkit.state_label.text == "%d / %d" % [Arsenal.get_throwable("medkit"), int(Throwables.KINDS["medkit"]["max"])])
 	var note: PackedStringArray = ui._sup_note.text.split("\n")
 	check("Z1: pod listą dwa krótkie wiersze — granaty i miny na stole pirotechnicznym, amunicja w prasie: %s" % str(note),
 		ui._sup_note.is_visible_in_tree() and note.size() == 2 and note[0] == tr("Grenades, mines, 40 mm → pyrotechnics table") and note[1] == tr("Special ammo → reloading press"))
@@ -2506,11 +2491,10 @@ func _supply_clarity() -> void:
 	var keep_loc := TranslationServer.get_locale()
 	for loc in ["en", "pl"]:
 		TranslationServer.set_locale(loc)
-		for i in ui._sup_list():
-			ui._select_supply(int(i))
+		for i in ui._v_supply._sup_list():
+			ui._v_supply._select_supply(int(i))
 			await frames(2)
-			ui._card.custom_minimum_size.x = 0.0
-			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			widest = maxf(widest, _content_width(ui))
 			await _settle(ui, 2)
 			widths[snappedf(ui._card.size.x, 0.5)] = true
 	TranslationServer.set_locale(keep_loc)
@@ -2521,6 +2505,25 @@ func _supply_clarity() -> void:
 	check("Z1: powrót TAB do ARMS — ujęcie i karta bez zmian", ui.focus_band().distance_to(arms_band) < 0.002 and absf(ui._card.position.x - arms_rect.position.x) < 1.0)
 	ui.close()
 	Settings.reliability_idx = saved_rel
+
+## Szerokość samej treści karty — bez stałej szerokości `BENCH_CARD_W`, którą karta dostaje raz, przy starcie.
+func _content_width(ui: Control) -> float:
+	ui._card.custom_minimum_size.x = 0.0
+	var w: float = ui._card.get_combined_minimum_size().x
+	ui._card.custom_minimum_size.x = ui.BENCH_CARD_W
+	return w
+
+## Numery widocznych kafli (perki i stroje w szafce).
+func _shown(tiles: Array) -> Array:
+	return range(tiles.size()).filter(func(i: int) -> bool: return (tiles[i] as Control).visible)
+
+## Następna widoczna kontrolka za `c` u tego samego rodzica — kolejność na karcie tak, jak ją widać.
+func _next_shown(c: Control) -> Control:
+	for i in range(c.get_index() + 1, c.get_parent().get_child_count()):
+		var n := c.get_parent().get_child(i) as Control
+		if n != null and n.visible:
+			return n
+	return null
 
 ## Wiersz formularza karty ławy (Z2) o kluczu `key` albo null.
 func _form_row(ui: Control, key: String) -> Control:
@@ -2539,16 +2542,15 @@ func _supply_form() -> void:
 	ui.open("bench")
 	ui._set_page(1)
 	var kinds: Array = ui._supply_kinds()
-	ui._select_supply(kinds.find("medkit"))
+	ui._v_supply._select_supply(kinds.find("medkit"))
 	Arsenal.stock["medkit"] = 2
 	ui._refresh()
 	await _settle(ui, 2)
 	var name_l := String(tr("MEDKIT")).to_lower()
 	var named: Array = ui._sup_paper.find_children("*", "Label", true, false).filter(func(l: Label) -> bool:
 		return l.is_visible_in_tree() and String(l.text).to_lower().contains(name_l)).map(func(l: Label) -> String: return l.text)
-	check("Z2: nazwa przedmiotu na karcie raz (tytuł) %s, bez dużej miniatury, bez „nazwa · rodzaj” i bez długiego opisu" % str(named),
-		named.size() == 1 and named[0] == ui._s_title.text and not ui._s_icon.is_visible_in_tree() and not ui._s_tag.is_visible_in_tree()
-		and not ui._s_text.is_visible_in_tree())
+	check("Z2: nazwa przedmiotu na karcie raz (tytuł) %s, bez długiego opisu" % str(named),
+		named.size() == 1 and named[0] == ui._s_title.text and not ui._s_text.is_visible_in_tree())
 	check("Z2: pod tytułem rola jednym zdaniem: „%s”" % ui._v_supply.role.text, ui._v_supply.role.is_visible_in_tree()
 		and ui._v_supply.role.text == tr(String(Throwables.KINDS["medkit"]["role"])))
 	var stock = _form_row(ui, "stock")
@@ -2564,7 +2566,7 @@ func _supply_form() -> void:
 	check("Z2: NA MISJĘ dla apteczki (przydział 1) — „%s”; UŻYCIE z klawiszem z rejestru akcji — „%s”" % [issue.value.text if issue != null else "—", use.value.text if use != null else "—"],
 		issue != null and issue.value.text == tr("%d free every mission") % 1 and use != null and use.value.text.contains("[%s]" % Actions.key("throw").to_upper())
 		and use.value.text.contains("5 s") and _form_row(ui, "noise") == null)
-	ui._select_supply(kinds.find("scanner"))
+	ui._v_supply._select_supply(kinds.find("scanner"))
 	await _settle(ui, 2)
 	issue = _form_row(ui, "issue")
 	check("Z2: SOWA — NA MISJĘ „%s” (przydział 0), HAŁAS tylko tutaj" % (issue.value.text if issue != null else "—"),
@@ -2574,8 +2576,8 @@ func _supply_form() -> void:
 	await frames(2)
 	ui.open("pyro")
 	await frames(2)
-	check("Z2 (PYRO_CLARITY_PLAN.md D5): pirotechnika — NA MISJĘ i HAŁAS wierszami, bez podtytułu i tabeli", not ui._s_tag.is_visible_in_tree()
-		and ui._v_supply.form.visible and _form_row(ui, "issue") != null and _form_row(ui, "noise") != null)
+	check("Z2 (PYRO_CLARITY_PLAN.md D5): pirotechnika — NA MISJĘ i HAŁAS wierszami",
+		ui._v_supply.form.visible and _form_row(ui, "issue") != null and _form_row(ui, "noise") != null)
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
@@ -2594,7 +2596,7 @@ func _supply_action() -> void:
 	var arms_act: Rect2 = ui._action.get_global_rect()
 	ui._set_page(1)
 	var kinds: Array = ui._supply_kinds()
-	ui._select_supply(kinds.find("medkit"))
+	ui._v_supply._select_supply(kinds.find("medkit"))
 	Arsenal.stock["medkit"] = 2
 	Scrap.bank = 4000
 	ui._refresh()
@@ -2684,7 +2686,7 @@ func _supply_tape() -> void:
 	ui.open("bench")
 	ui._set_page(1)
 	var kinds: Array = ui._supply_kinds()
-	ui._select_supply(kinds.find("medkit"))
+	ui._v_supply._select_supply(kinds.find("medkit"))
 	Arsenal.stock["medkit"] = 2
 	Scrap.bank = 4000
 	ui._refresh()
@@ -2764,9 +2766,9 @@ func _supply_world() -> void:
 	ui._set_page(1)
 	var kinds: Array = ui._supply_kinds()
 	var want: Array = []
-	for i in ui._sup_list():
+	for i in ui._v_supply._sup_list():
 		want.append(String(kinds[i]))
-	ui._select_supply(kinds.find("medkit"))
+	ui._v_supply._select_supply(kinds.find("medkit"))
 	Arsenal.stock["medkit"] = 2
 	Arsenal.stock["scanner"] = 0
 	ui._refresh()
@@ -2920,29 +2922,29 @@ func _immersive() -> void:
 		await get_tree().process_frame
 	var shown := Rect2(ui._card.position, ui._card.size * ui._card.scale)
 	check("po stronie zaopatrzenia ława mieści się na ekranie %s w %s" % [shown, ui.size], Rect2(Vector2.ZERO, ui.size).grow(1.0).encloses(shown))
-	ui._select(0)
+	ui._v_bench._select(0)
 	ui._inspect()
 	ui._workbench._show_all = true
 	ui._workbench._present_rack()
 	(ui._workbench._rack.get_child(2) as Button).pressed.emit()
 	check("przycisk nowego stojaka wybiera właściwą broń", ui._sel == 2 and ui._opt == -1)
-	ui._select(0)
-	ui._pick_slot("feed")
+	ui._v_bench._select(0)
+	ui._v_bench._pick_slot("feed")
 	(ui._workbench._parts.get_child(1) as Button).pressed.emit()
-	check("karta na nowej tacy wybiera wariant bez zatwierdzania", ui._opt == ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_rpk40"}))
+	check("karta na nowej tacy wybiera wariant bez zatwierdzania", ui._opt == ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_rpk40"}))
 	ui._inspect()
 	var key := "m83"
 	var bank: int = Scrap.bank
 	var fit: int = Profile.fit_code(Weapons.M83)
 	var stock: Dictionary = Arsenal.stock.duplicate()
 	var loaded: Dictionary = wc.loaded.duplicate()
-	var ops: Array = ui._options(Weapons.M83)
-	ui._pick_opt(ops.find({"slot": "muzzle", "id": "m83_pbs1"}))
+	var ops: Array = ui._v_bench._options(Weapons.M83)
+	ui._v_bench._pick_opt(ops.find({"slot": "muzzle", "id": "m83_pbs1"}))
 	check("podgląd nie zmienia profilu, banku, nabojów ani zapasu", Profile.fit_code(Weapons.M83) == fit and Scrap.bank == bank and Arsenal.stock == stock and wc.loaded == loaded)
-	check("podgląd zachowuje pozostałe gniazda i aktualną amunicję", ui._d_stage._ids == Parts.decode(key, Parts.encode(key, _preview_choice(key, "muzzle", "m83_pbs1"))) and ui._workbench._payload["preview"])
+	check("część spod kursora: podgląd na karcie i w imadle", ui._preview_part() == "m83_pbs1" and ui._workbench._payload["preview"])
 	ui._inspect()
-	check("oględziny przywracają prawdziwą konfigurację bez zapisu", ui._d_stage._ids == Parts.decode(key, fit) and ui._opt == -1 and Profile.fit_code(Weapons.M83) == fit)
-	ui._pick_opt(ops.find({"slot": "feed", "id": "m83_drum75"}))
+	check("oględziny przywracają prawdziwą konfigurację bez zapisu", ui._preview_part() == "" and not ui._workbench._payload["preview"] and ui._opt == -1 and Profile.fit_code(Weapons.M83) == fit)
+	ui._v_bench._pick_opt(ops.find({"slot": "feed", "id": "m83_drum75"}))
 	var changes: Array = ui._workbench._payload["rows"]
 	check("korzyść magazynka i kompromis masy są podpisane z danych konfiguracji", changes.any(func(row: Array) -> bool: return row[0] == tr("Magazine") and int(row[3]) > 0) and changes.any(func(row: Array) -> bool: return row[0] == tr("Mass") and int(row[3]) < 0))
 	var details_key := InputEventKey.new()
@@ -2963,95 +2965,28 @@ func _immersive() -> void:
 	check("pad wraca do głównych zmian na karcie", not ui._workbench._show_details)
 	ui._workbench._summary_scroll.scroll_vertical = 0
 	ui._inspect()
-	var model: Node3D = ui._d_stage._model
-	ui._pick_slot("feed")
-	ui._inspect()
-	check("samo podświetlenie gniazda nie przebudowuje modelu", ui._d_stage._model == model)
-	ui._pick_opt(ops.find({"slot": "feed", "id": ""}))
+	ui._v_bench._pick_opt(ops.find({"slot": "feed", "id": ""}))
 	check("fabryczny element ma osobny podgląd i nie usuwa części bez akcji", Profile.fit_code(Weapons.M83) == fit and ui._opt >= 0)
 	ui._inspect()
-	# Ograniczenie ruchu jest lokalną prezentacją, nie ustawieniem symulacji.
-	ui._workbench.stage.set_reduced_motion(true)
-	ui._pick_opt(ops.find({"slot": "muzzle", "id": "m83_pbs1"}))
-	ui._d_stage._process(0.5)
-	check("ograniczony ruch zostawia gniazdo na miejscu", ui._d_stage._hl.all(func(item: Dictionary) -> bool: return (item["node"] as Node3D).position.is_equal_approx(item["base"])))
-	ui._workbench.stage.set_reduced_motion(false)
-	ui._inspect()
-	ui._d_stage.size = Vector2(300, 150)
-	ui._d_stage._fit_viewport()
-	ui._d_stage._process(0.1)
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = ui._d_stage.slot_screen_position("feed")
-	ui._d_stage._gui_input(press)
-	var release := press.duplicate() as InputEventMouseButton
-	release.pressed = false
-	ui._d_stage._gui_input(release)
-	check("kliknięcie powierzchni magazynka wybiera jego gniazdo", ui._bench_slot == "feed" and ui._opt >= 0)
-	ui._d_stage._gui_input(press)
-	var motion := InputEventMouseMotion.new()
-	motion.relative = Vector2(10, 0)
-	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	ui._d_stage._gui_input(motion)
-	release.position = ui._d_stage.slot_screen_position("stock")
-	ui._d_stage._gui_input(release)
-	check("przeciągnięcie obraca broń bez kliknięcia innego gniazda przy puszczeniu", ui._bench_slot == "feed" and ui._d_stage._yaw != 0)
-	ui._d_stage._yaw = 0
-	ui._d_stage._pitch = 0
-	ui._inspect()
-	var all_models := true
 	var all_slots := true
 	var all_bounds := true
 	var all_effects := true
-	var all_rotations := true
-	var all_anchors := true
-	var distinct_fail: Array = []
-	var sp12_barrel := false
 	var shotgun: RefCounted = Weapons.base_def(Weapons.SPREAD12)
-	check("wartość obrażeń śrutu korzysta z tłumaczenia karty", ui._comparison_rows(shotgun).any(func(row: Array) -> bool: return row[0] == tr("Damage") and row[1] == tr("%d × %d pellets") % [int(shotgun.damage), shotgun.pellets]))
+	check("wartość obrażeń śrutu korzysta z tłumaczenia karty", ui._v_bench._comparison_rows(shotgun).any(func(row: Array) -> bool: return row[0] == tr("Damage") and row[1] == tr("%d × %d pellets") % [int(shotgun.damage), shotgun.pellets]))
 	var unlocked: Dictionary = Scrap.unlocked.duplicate()
 	for i in ui.LIST.size():
 		var w := int(ui.LIST[i])
 		Scrap.unlocked[w] = true
-		ui._select(i)
-		ui._d_stage.size = Vector2(300, 150)
-		ui._d_stage._fit_viewport()
-		ui._d_stage._process(0.1)
-		all_models = all_models and ui._d_stage._model != null and ui._opt == -1
+		ui._v_bench._select(i)
 		var gun_key := String(Weapons.def(w).key)
-		var metrics: Array = ui._comparison_rows(Weapons.def(w)).map(func(row: Array) -> String: return String(row[0]))
+		var metrics: Array = ui._v_bench._comparison_rows(Weapons.def(w)).map(func(row: Array) -> String: return String(row[0]))
 		for part in Parts.of(gun_key):
 			for modifier in part["mods"]:
 				if ui.PART_METRICS.has(String(modifier[0])):
 					all_effects = all_effects and metrics.has(tr(String(ui.PART_METRICS[String(modifier[0])][0])))
 		for slot in Parts.slots_of(gun_key):
-			ui._pick_slot(String(slot))
-			var point: Vector2 = ui._d_stage.slot_screen_position(String(slot))
-			all_slots = all_slots and ui._bench_slot == slot and point.is_finite() and Rect2(Vector2.ZERO, ui._d_stage.size).has_point(point)
-		# Gniazda bez własnego podzespołu nie dzielą jednego punktu (dawniej środek obrysu: u SPREAD-12 lufa wskazywała bęben).
-		var anchors := {}
-		for slot in Parts.slots_of(gun_key):
-			anchors[String(slot)] = ui._d_stage.slot_screen_position(String(slot))
-		for a in anchors:
-			for b in anchors:
-				if String(a) < String(b) and (anchors[a] as Vector2).distance_to(anchors[b]) < 2.0:
-					all_anchors = false
-					distinct_fail.append("%s %s/%s" % [gun_key, a, b])
-			if ui._d_stage.slot_at(anchors[a]) != String(a):
-				all_anchors = false
-				distinct_fail.append("%s klik %s→%s" % [gun_key, a, ui._d_stage.slot_at(anchors[a])])
-		if gun_key == "spread12":
-			var barrel: Vector2 = anchors["barrel"]
-			sp12_barrel = barrel.distance_to(anchors["muzzle"]) < barrel.distance_to(anchors["feed"])
-		ui._d_stage._yaw = 0.65
-		ui._d_stage._pitch = 0.45
-		ui._d_stage._idle = 0
-		ui._d_stage._process(0.1)
-		var rotated: AABB = ui._d_stage._model.global_transform * GunStage.model_bounds(ui._d_stage._model)
-		all_rotations = all_rotations and rotated.position.z > -0.455
-		ui._d_stage._yaw = 0
-		ui._d_stage._pitch = 0
+			ui._v_bench._pick_slot(String(slot))
+			all_slots = all_slots and ui._bench_slot == slot
 		var builds: Array = [[]]
 		for slot in Parts.slots_of(gun_key):
 			var expanded: Array = []
@@ -3061,20 +2996,16 @@ func _immersive() -> void:
 					if GunModel.has_model(String(part["id"])):
 						expanded.append(ids + [String(part["id"])])
 			builds = expanded
-		var frame: AABB = GunStage.stable_bounds(gun_key).grow(0.0001)
+		var frame: AABB = GunShape.stable_bounds(gun_key).grow(0.0001)
 		for ids in builds:
 			var probe := GunModel.build(gun_key, ids, Char3D.gun_info(gun_key)["muzzle"])
-			all_bounds = all_bounds and frame.encloses(GunStage.model_bounds(probe))
+			all_bounds = all_bounds and frame.encloses(GunShape.model_bounds(probe))
 			probe.free()
 	Scrap.unlocked = unlocked
-	check("nowa ława pokazuje wszystkie 12 rzeczywistych modeli", all_models)
-	check("wszystkie gniazda mają dostępny wybór i kotwicę w kadrze", all_slots)
-	check("każde gniazdo ma własny znacznik, a klik w znacznik wybiera to gniazdo %s" % str(distinct_fail), all_anchors)
-	check("znacznik lufy SPREAD-12 leży przy lufie, nie na bębnie", sp12_barrel)
+	check("każde gniazdo każdej broni da się wybrać", all_slots)
 	check("stały kadr obejmuje wszystkie kombinacje części z modelami", all_bounds)
 	check("pełna karta obejmuje dodatkowe efekty części każdej broni", all_effects)
-	check("obrót żadnej broni nie chowa jej wewnątrz blatu", all_rotations)
-	ui._select(0)
+	ui._v_bench._select(0)
 	ui._inspect()
 	var right := InputEventKey.new()
 	right.physical_keycode = KEY_RIGHT
@@ -3085,32 +3016,32 @@ func _immersive() -> void:
 	pad.button_index = JOY_BUTTON_DPAD_DOWN                         # S1 (D5a): część — W / S, na padzie D-pad ↑↓ (Y to zapis zestawu)
 	pad.pressed = true
 	ui._input(pad)
-	check("pad wybiera wariant w aktywnym gnieździe", String(ui._options(Weapons.M83)[ui._opt]["slot"]) == "barrel" and ui._opt >= 0)
+	check("pad wybiera wariant w aktywnym gnieździe", String(ui._v_bench._options(Weapons.M83)[ui._opt]["slot"]) == "barrel" and ui._opt >= 0)
 	ui._inspect()
 	# Odpowiedź opóźniona: UI może zmienić zaznaczenie, profil kupującego aktualizuje Scrap.
 	ui._pending_part = {"id": "m83_pbs1", "w": Weapons.M83, "fit": Profile.fit_code(Weapons.M83), "session": ui._session, "revision": ui._selection_revision}
 	var fits: Dictionary = Profile.fits.duplicate(true)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
 	ui._act()
 	check("oczekujące żądanie blokuje drugą operację także po zmianie kursora", Scrap.bank == bank and Profile.fits == fits)
-	ui._select(ui.LIST.find(Weapons.SPREAD12))
+	ui._v_bench._select(ui.LIST.find(Weapons.SPREAD12))
 	Scrap.parts["m83_pbs1"] = true
 	Scrap._part_done("m83_pbs1", "ok")
-	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and ui._d_stage._weapon == Weapons.SPREAD12 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
-	ui._select(0)
+	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and int(ui.LIST[ui._sel]) == Weapons.SPREAD12 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
+	ui._v_bench._select(0)
 	ui._pending_part = {"id": "m83_hider", "w": Weapons.M83, "fit": Profile.fit_code(Weapons.M83), "session": ui._session, "revision": ui._selection_revision}
 	ui.close()
 	ui.open("bench")
 	Scrap.parts["m83_hider"] = true
 	Scrap._part_done("m83_hider", "ok")
 	check("zamknięcie i ponowne otwarcie nie odtwarza spóźnionej animacji", ui._pending_part.is_empty() and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_hider")
-	ui._select(0)
+	ui._v_bench._select(0)
 	ui._inspect()
 	Scrap.parts.erase("m83_short")
 	Scrap.found.erase("m83_short")
 	Scrap.bank = 0
 	fit = Profile.fit_code(Weapons.M83)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
 	ui._act()
 	check("odmowa serwera usuwa oczekiwanie bez montażu i animacji", ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit and ui._mount_w < 0 and ui._action.disabled)
 	Scrap.bank = 4000
@@ -3125,22 +3056,15 @@ func _immersive() -> void:
 	ui._tick_mount(MountJob.WORLD_TIME)
 	check("koniec montażu w świecie nie zapisuje ani nie rozlicza operacji ponownie, broń zostaje w imadle (gun|…)", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid
 		and ui._mount_w < 0 and not ui.work_mode() and CleanJob.parse_gun(String(player.station_act)) == Weapons.M83)
-	ui._pick_slot("preset")
-	ui._save_current_preset()
+	ui._v_bench._pick_slot("preset")
+	ui._v_bench._save_current_preset()
 	check("zestawy zapisują aktualny montaż, nie podgląd", Profile.is_preset_fitted(key, 0))
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": ""}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "barrel", "id": ""}))
 	ui._act()
 	check("montaż posiadanej / fabrycznej części uruchamia tę samą prezentację", ui._mount_w == Weapons.M83 and Scrap.bank == paid and Profile.fitted(key, "barrel") == "")
-	ui._end_mount()
 	ui.close()
-	check("zamknięcie przerywa efekt i wyłącza ukryte viewporty", ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._legacy_stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	check("zamknięcie karty przerywa prezentację montażu, część zostaje zamontowana", ui._mount_w < 0 and not ui.work_mode() and Profile.fitted(key, "barrel") == "")
 	await frames(3) # obsługa odroczonego przewijania po wymianie i usunięciu wierszy
-
-func _preview_choice(key: String, slot: String, id: String) -> Dictionary:
-	var choice := {}
-	for s in Parts.slots_of(key):
-		choice[s] = id if s == slot else Profile.fitted(key, String(s))
-	return choice
 
 ## PROGRESSION_PLAN.md P1: postęp kampanii drużyny i wybór misji przy tablicy odpraw (P1.1), pełne XP na karcie wyniku (P1.2), próbki bez broni
 ## specjalnej (P1.3). Ostatni krok: tablica stoi w strefie startu, więc gracz schodzi z niej, zanim odliczanie wyprowadzi drużynę z kryjówki.
@@ -3503,7 +3427,7 @@ func _work_mode() -> void:
 	var band0: Vector2 = ui.focus_band()
 	var rest: Vector2 = ui._card.position
 	check("konserwacja: przed czyszczeniem karta na miejscu, bez paska faz", not ui.work_mode() and not ui._work_bar.visible and ui._card.position == ui._card_rest)
-	ui._start_clean(Weapons.M83)
+	ui._v_service._start_clean(Weapons.M83)
 	ui._process(ui.SLIDE_TIME * 0.5)
 	var mid: float = ui._card.position.x
 	ui._process(ui.SLIDE_TIME)
@@ -3511,7 +3435,7 @@ func _work_mode() -> void:
 	check("tryb pracy: karta za krawędzią (w połowie %.0f, na końcu %.0f, ekran %.0f), pasek faz w ekranie, pas kamery stoi" % [mid, ui._card.position.x, ui.size.x],
 		ui.work_mode() and mid > rest.x and mid < ui.size.x and ui._card.position.x >= ui.size.x and bar.visible
 		and Rect2(Vector2.ZERO, ui.size).encloses(bar.get_rect()) and ui.focus_band().is_equal_approx(band0))
-	ui.tick_clean(ui._clean_total * 0.4)
+	ui._v_service.tick_clean(ui._clean_total * 0.4)
 	ui._process(0.0)
 	check("tryb pracy: postęp %.2f na pasku — rozbiórka pełna, czyszczenie w toku, oliwienie puste" % ui.clean_frac(),
 		ui.clean_frac() > 0.35 and bar._bars[0].size.x == bar.SEG.x and bar._bars[1].size.x > 0.0 and bar._bars[1].size.x < bar.SEG.x and bar._bars[2].size.x == 0.0)
@@ -3524,15 +3448,15 @@ func _work_mode() -> void:
 		ui._open and not ui.work_mode() and ui._card.position == ui._card_rest and not bar.visible and is_equal_approx(Profile.condition("m83"), 50.0)
 		and CleanJob.parse_act(String(player.station_act)).is_empty() and ui.clean_frac() < 0.0)
 	Settings.reduce_fx = true
-	ui._start_clean(Weapons.M83)
+	ui._v_service._start_clean(Weapons.M83)
 	ui._process(0.001)
 	var cut: bool = ui._card.position.x >= ui.size.x
 	ui._work_bar.stop_pressed.emit()
 	ui._process(0.001)
 	check("tryb pracy: „Reduce effects” — cięcie w obie strony, klik w pasek przerywa", cut and ui._card.position == ui._card_rest and not ui.work_mode())
 	Settings.reduce_fx = saved_fx
-	ui._start_clean(Weapons.M83)
-	ui.tick_clean(ui._clean_total + 0.1)
+	ui._v_service._start_clean(Weapons.M83)
+	ui._v_service.tick_clean(ui._clean_total + 0.1)
 	check("tryb pracy: pełne czyszczenie %.0f%% i powrót karty" % Profile.condition("m83"), not ui.work_mode() and Profile.condition("m83") >= Profile.clean_cap("m83") - 0.5)
 	var stamp: Control = ui._arms_paper.get_meta("stamp")
 	var row: Node = ui._d_panel.get_child(0).get_meta("cond")             # K2: stan w wierszu nazwy
@@ -3544,7 +3468,7 @@ func _work_mode() -> void:
 	for i in ui._svc_tabs.get_child_count():
 		if (ui._svc_tabs.get_child(i) as Control).visible:
 			shown.append(i)
-	check("druk: zakładki teczki = bronie stanowiska (%d), wybrana jedna" % shown.size(), shown == ui._arms_list() and shown.size() >= 2
+	check("druk: zakładki teczki = bronie stanowiska (%d), wybrana jedna" % shown.size(), shown == ui._v_bench._arms_list() and shown.size() >= 2
 		and ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible and t.lit).size() == 1)
 	var root := Node3D.new()
 	main.add_child(root)
@@ -3705,7 +3629,7 @@ func _worker_gun() -> void:
 	station("service_bench")
 	await frames(3)
 	ui.open("service")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	await frames(3)
 	st["service"].sync(0.1)
 	var g: Node3D = gun_of.call(st["service"])
@@ -3725,15 +3649,15 @@ func _worker_gun() -> void:
 				fails.append("magazynek nie leży na płótnie przed bronią (spód %.3f, płótno %.3f, z %.2f)" % [mag_y, CleanTable.CANVAS_Y, mb.get_center().z])
 		var bolt: Node3D = g.find_child("*__bolt", false, false) as Node3D
 		var bolt0 := bolt.position if bolt != null else Vector3.ZERO
-		ui._start_clean(Weapons.M83)
+		ui._v_service._start_clean(Weapons.M83)
 		st["service"].sync(0.1)
-		ui.tick_clean(ui._clean_total * 0.4)
+		ui._v_service.tick_clean(ui._clean_total * 0.4)
 		st["service"].sync(0.1)
 		var g2: Node3D = gun_of.call(st["service"])
 		var bolt2: Node3D = g2.find_child("*__bolt", false, false) as Node3D if g2 != null else null
 		if CleanJob.parse_act(String(player.station_act)).is_empty() or bolt2 == null or bolt2.position.distance_to(bolt0) < 0.05:
 			fails.append("czyszczenie nie odkłada zamka (act %s)" % String(player.station_act))
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		if String(player.station_act) != "":
 			fails.append("przerwanie nie czyści station_act")
 		StripView._data["m83"] = strip_data
@@ -3745,16 +3669,16 @@ func _worker_gun() -> void:
 		if sv == null:
 			fails.append("M-83 bez widoku rozłożonej broni")
 		else:
-			ui._start_clean(Weapons.M83)
+			ui._v_service._start_clean(Weapons.M83)
 			st["service"].sync(0.1)
-			ui.tick_clean(ui._clean_total * 0.4)
+			ui._v_service.tick_clean(ui._clean_total * 0.4)
 			for i in 20:
 				st["service"].sync(0.1)
 			var g3: Node3D = gun_of.call(st["service"])
 			var bolt3: Node3D = g3.find_child("*__bolt", false, false) as Node3D if g3 != null else null
 			if sv.mode != "clean" or not sv.shown() or sv.job.open() < 0.99 or g3 == null or g3.visible or bolt3 == null or bolt3.position.distance_to(bolt0) > 0.001:
 				fails.append("czyszczenie nie rozkłada M-83 przed kamerą (tryb „%s”, rozłożenie %.2f)" % [sv.mode, sv.job.open()])
-			ui._stop_clean()
+			ui._v_service._stop_clean()
 	StripView._data["m83"] = strip_data
 	ui.close()
 	await frames(2)
@@ -3806,12 +3730,12 @@ func _world_mount() -> void:
 	station("workshop")
 	await frames(3)
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	await frames(2)
 	st.sync(0.1)
 	var heard: Array[String] = []
 	var before := Profile.fit_code(Weapons.M83)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
 	ui._act()
 	var m := MountJob.parse_act(String(player.station_act))
 	if ui._mount_w != Weapons.M83 or not ui.work_mode() or m.is_empty() or int(m["before"]) != before or int(m["after"]) != Profile.fit_code(Weapons.M83):
@@ -3868,7 +3792,7 @@ func _world_mount() -> void:
 		if st.mount != mt:
 			fails.append("koniec montażu przebudował stół (stara część znika z filcu)")
 	# pominięcie klawiszem: karta wraca od razu, ława kładzie części na miejsca
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
 	ui._act()
 	st.sync(0.0)
 	ui._tick_mount(0.6)
@@ -3892,7 +3816,7 @@ func _world_mount() -> void:
 	while not StripView.is_ready("m83", ["m83_drum75", "m83_pbs1"]) and Time.get_ticks_msec() - since < 15000:      # bryły części wczytują się w tle
 		await get_tree().process_frame
 	st.sync(0.0)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	ui._act()
 	st.sync(0.0)
 	var sv: StripView = st.strip
@@ -3911,7 +3835,7 @@ func _world_mount() -> void:
 			fails.append("po pominięciu broń nie wraca do imadła")
 	# „Reduce effects”: bez trybu pracy
 	Settings.reduce_fx = true
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
 	ui._act()
 	if ui._mount_w >= 0 or ui.work_mode():
 		fails.append("Reduce effects: tryb pracy montażu mimo wyłączenia")
@@ -3953,7 +3877,7 @@ func _bench_world() -> void:
 		var idx: int = ui.LIST.find(w)
 		if idx < 0 or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
 			continue
-		ui._select(idx)
+		ui._v_bench._select(idx)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		var gun: Node3D = await _vise_gun(st, key)
@@ -3964,7 +3888,7 @@ func _bench_world() -> void:
 		var band: Vector2 = ui.focus_band()
 		var aspect: float = ui.size.x / ui.size.y
 		var fr: Dictionary = bench.focus_frame(aspect, band, 0.0)
-		var box: AABB = GunStage.stable_bounds(key)
+		var box: AABB = GunShape.stable_bounds(key)
 		box.position += gun.global_position
 		var lo := INF
 		var hi := -INF
@@ -3974,13 +3898,20 @@ func _bench_world() -> void:
 			hi = maxf(hi, (q.x + 1.0) * 0.5)
 		if lo < band.x - 0.01 or hi > band.y + 0.01 or (hi - lo) < 0.55 * (band.y - band.x):
 			fails.append("%s: kadr %.2f–%.2f w pasie %.2f–%.2f" % [key, lo, hi, band.x, band.y])
+		var anchors := {}
 		for slot in Parts.slots_of(key):
 			var a: Vector2 = ui._world_anchor(String(slot))
 			if not a.is_finite() or a.x < 0.0 or a.x > band.y * ui.size.x + 4.0 or a.y < 0.0 or a.y > ui.size.y:
 				fails.append("%s %s: etykieta poza pasem (%s)" % [key, String(slot), str(a)])
+			for other in anchors:                                # gniazdo bez własnego podzespołu nie dzieli punktu z innym
+				if a.distance_to(anchors[other]) < 2.0:
+					fails.append("%s: %s i %s w jednym punkcie" % [key, String(other), String(slot)])
+			anchors[String(slot)] = a
+		if key == "spread12" and (anchors["barrel"] as Vector2).distance_to(anchors["muzzle"]) >= (anchors["barrel"] as Vector2).distance_to(anchors["feed"]):
+			fails.append("spread12: punkt lufy bliżej bębna niż wylotu")
 	# klik w etykietę nad bronią wybiera gniazdo; wybrane gniazdo świeci na broni w imadle
-	ui._select(ui.LIST.find(Weapons.M83))
-	ui._pick_slot("feed")
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._pick_slot("feed")
 	for i in 3:
 		await get_tree().process_frame
 	st.sync(0.0)
@@ -4000,6 +3931,19 @@ func _bench_world() -> void:
 			glowing = glowing or (mi as MeshInstance3D).material_overlay != null
 	if not glowing:
 		fails.append("wybrane gniazdo nie świeci na broni w imadle")
+	# podświetlenie idzie za montażem: tłumik, gdy siedzi na lufie, a bez niego fabryczny podzespół wylotu
+	var keep_muzzle := Profile.fitted("m83", "muzzle")
+	Scrap.parts["m83_pbs1"] = true
+	for id in ["m83_pbs1", ""]:
+		Profile.set_fit("m83", "muzzle", id)
+		await frames(3)
+		st.sync(0.0)
+		var names: Array = ui._world_slot_nodes("muzzle")[1].map(func(n: Node) -> String: return String(n.name))
+		if names.is_empty() or not names.all(func(n: String) -> bool: return n.begins_with("gunpart_m83_pbs1") if id != "" else n.ends_with("__muzzle")):
+			fails.append("gniazdo wylotu z „%s” świeci na %s" % [id, str(names)])
+	Profile.set_fit("m83", "muzzle", keep_muzzle)
+	await frames(3)
+	st.sync(0.0)
 	# etykiety gniazd i karteczka są dopiero po przenikaniu karty (reveal > 0,98); jego czas liczy się z prawdziwych klatek (≤ 1/30 s),
 	# a w CI klatki headless bywają tak krótkie, że ~35 klatek od otwarcia nie wystarcza na StationShot.TIME — kończymy przenikanie
 	ui._reveal_t = StationShot.TIME * 2.0
@@ -4007,8 +3951,8 @@ func _bench_world() -> void:
 	# zamontowana albo fabryczna — nic na filcu; montaż zabiera część z filcu
 	Scrap.parts["m83_drum75"] = true
 	Profile.set_fit("m83", "feed", "")
-	ui._pick_slot("feed")
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._v_bench._pick_slot("feed")
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
 	ui._process(0.0)
 	st.sync(0.0)
 	ui._process(0.0)
@@ -4031,11 +3975,11 @@ func _bench_world() -> void:
 	if ui._world_tag_text.get_parsed_text().contains("[%s]" % Actions.key("menu_accept")):
 		fails.append("karteczka (S3.1): klawisz montażu na karteczce, a jest na pasku akcji (%s)" % ui._world_tag_text.get_parsed_text())
 	await _tag_checks(ui, fails)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	ui._process(0.0)
 	if st.preview_node() != null or not ui._pulled.is_empty():
 		fails.append("część fabryczna (zamontowana): na filcu coś leży albo część gniazda wysunięta")
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
 	ui._process(0.0)
 	ui._act()                                                     # montaż: część z filcu wchodzi do broni, filc pusty
 	ui._process(0.0)
@@ -4069,20 +4013,20 @@ func _bench_world() -> void:
 		fails.append("oględziny: obrót albo powrót do imadła (obrót %s)" % str(turned))
 	ui._inspect()
 	ui._process(0.05)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
 	for i in 12:
 		ui._process(0.05)
 	if ui._insp_on or (g3 != null and not g3.transform.is_equal_approx(home)):
 		fails.append("oględziny: wybór części nie odkłada broni")
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	# B4: broń biała — kilof stoi w imadle głowicą nad blatem, montaż głowicy gra na ławie; „Reduce effects” — cięcie: część od razu
 	var kw := 0
 	while kw < Weapons.COUNT and String(Weapons.def(kw).key) != "kilof":
 		kw += 1
 	Scrap.parts["kf_heavy"] = true
-	ui._select(ui.LIST.find(kw))
+	ui._v_bench._select(ui.LIST.find(kw))
 	var kslot := ""
-	for op in ui._options(kw):
+	for op in ui._v_bench._options(kw):
 		if String(op["id"]) == "kf_heavy":
 			kslot = String(op["slot"])
 	Profile.set_fit("kilof", kslot, "")
@@ -4091,8 +4035,8 @@ func _bench_world() -> void:
 	var kg: Node3D = await _vise_gun(st, "kilof")
 	if kg == null or SS._bounds_in(kg, st.holder).position.y < top_y:
 		fails.append("kilof w imadle wchodzi w blat")
-	ui._pick_slot(kslot)
-	ui._pick_opt(ui._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
+	ui._v_bench._pick_slot(kslot)
+	ui._v_bench._pick_opt(ui._v_bench._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
 	ui._act()
 	st.sync(0.0)
 	if ui._mount_w != kw or Profile.fitted("kilof", kslot) != "kf_heavy" or st.mount == null or st.mount.items.is_empty():
@@ -4101,7 +4045,7 @@ func _bench_world() -> void:
 	Profile.set_fit("kilof", kslot, "")
 	ui._refresh()
 	Settings.reduce_fx = true
-	ui._pick_opt(ui._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
 	ui._act()
 	st.sync(0.0)
 	if ui._mount_w >= 0 or Profile.fitted("kilof", kslot) != "kf_heavy" or not ui._workbench.stamp.visible or (st.mount != null and not st.mount.done()):
@@ -4109,7 +4053,7 @@ func _bench_world() -> void:
 	Settings.reduce_fx = false
 	StripView._data["kilof"] = kparts
 	Profile.set_fit("kilof", kslot, "")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
 	ui._mount_t = -1.0e9
 	ui._process(0.0)
@@ -4145,14 +4089,14 @@ func _tag_checks(ui: Control, fails: Array[String]) -> void:
 					continue
 				for p in Parts.of(key):
 					Scrap.parts.erase(String(p["id"]))
-				ui._select(ui.LIST.find(w))
+				ui._v_bench._select(ui.LIST.find(w))
 				for slot in Parts.slots_of(key):
-					ui._pick_slot(String(slot))
-					var ops: Array = ui._options(w)
+					ui._v_bench._pick_slot(String(slot))
+					var ops: Array = ui._v_bench._options(w)
 					for i in ops.size():
 						if String(ops[i]["slot"]) != String(slot) or String(ops[i]["id"]) == "":
 							continue
-						ui._pick_opt(i)
+						ui._v_bench._pick_opt(i)
 						await get_tree().process_frame
 						ui._process(0.0)
 						if not ui._world_tag.visible:
@@ -4184,9 +4128,9 @@ func _tag_checks(ui: Control, fails: Array[String]) -> void:
 	TranslationServer.set_locale(keep["locale"])
 	Scrap.parts = keep["parts"]
 	Scrap.bank = keep["bank"]
-	ui._select(keep["sel"])
-	ui._pick_slot(keep["slot"])
-	ui._pick_opt(keep["opt"])
+	ui._v_bench._select(keep["sel"])
+	ui._v_bench._pick_slot(keep["slot"])
+	ui._v_bench._pick_opt(keep["opt"])
 	await get_tree().process_frame
 	ui._process(0.0)
 
@@ -4317,7 +4261,7 @@ func _longest_parts(key: String) -> Array:
 		if not GunModel.has_model(id):
 			continue
 		var probe := GunModel.build(key, [id], Char3D.gun_info(key)["muzzle"])
-		var span := GunStage.model_bounds(probe).size.length()
+		var span := GunShape.model_bounds(probe).size.length()
 		probe.free()
 		var slot := String(part["slot"])
 		if not best.has(slot) or span > float(best[slot][1]):
@@ -4353,12 +4297,12 @@ func _answers() -> void:
 	var want := (fuse0 + 1) % (Throwables.FUSES["frag"] as Array).size()
 	var claim := tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS["frag"]["name"])), float(Throwables.FUSES["frag"][want])]
 	player.dead = true                                             # serwer odmawia, jak komuś, kto odszedł od stołu
-	ui._set_fuse("frag", want)
+	ui._v_supply._set_fuse("frag", want)
 	var refused: String = ui._msg.text
 	player.dead = false
 	check("zapalnik: odmowa serwera — „%s”, bez zmiany i bez potwierdzenia" % refused, refused == tr("Approach the correct station in the hideout.")
 		and Scrap.fuse_index("frag") == fuse0)
-	ui._set_fuse("frag", want)
+	ui._v_supply._set_fuse("frag", want)
 	check("zapalnik: potwierdzenie po odpowiedzi serwera — „%s”" % ui._msg.text, ui._msg.text == claim and Scrap.fuse_index("frag") == want)
 	Scrap.request_fuse("frag", 9)
 	Scrap.request_fuse("smoke", 1)                                 # dymny nie ma wyboru
@@ -4382,7 +4326,7 @@ func _answers() -> void:
 	Scrap.bank = 0
 	station("lab_bench")
 	ui.open("lab")
-	ui._select(ui.LIST.find(Weapons.LR7))
+	ui._v_bench._select(ui.LIST.find(Weapons.LR7))
 	var tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
 	var corner: Array = [tab.urgent]
 	for e: Array in [[4000, []], [4000, ["hkm_gel", "w1_rails"]], [4000, []]]:
@@ -4393,7 +4337,7 @@ func _answers() -> void:
 	check("pracownia: czerwony róg tylko przy części, którą da się zlecić — bez złomu %s, ze złomem %s, przy zajętych miejscach %s" % corner.slice(0, 3),
 		corner == [false, true, false, true] and Scrap.LAB_SLOTS == 2)
 	var coil := "lr7_coil"
-	ui._pick_opt(ui._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"])).find(coil))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"])).find(coil))
 	var advice: Array = []
 	for step: Array in [["schematics", {coil: true}], ["chain", {coil: true}], ["lathe", [coil]], ["parts", {coil: true}]]:
 		Scrap.set(step[0], step[1])
@@ -4416,22 +4360,20 @@ func _lab_lathe() -> void:
 	Scrap.research.clear()
 	station("lab_bench")
 	ui.open("lab")
-	ui._select(ui.LIST.find(Weapons.LR7))
-	ui._pick_opt(ui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_diffuser"}))       # soczewkę wykonały wcześniejsze kroki
+	ui._v_bench._select(ui.LIST.find(Weapons.LR7))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_diffuser"}))       # soczewkę wykonały wcześniejsze kroki
 	await frames(2)
 	check("pracownia: łańcuch kroków na korku, 5 kartek", ui._cork.visible and ui._cork.steps.size() == ui.LAB_STEPS.size())
-	check("pracownia (P1, D8): jedna linijka akt pod nazwą broni", not ui._dossier_head.visible and ui._redacted.visible and ui._redacted.text.contains("LR-7")
-		and ui._redacted.text.contains("█") and ui._redacted.get_index() == ui._d_title.get_index() + 1)
+	check("pracownia (P1, D8): jedna linijka akt pod nazwą broni", ui._redacted.visible and ui._redacted.text.contains("LR-7")
+		and ui._redacted.text.contains("█") and _next_shown(ui._d_title) == ui._redacted)
 	await frames(3)                                                # układ karty z boku liczy _process (pierwsze otwarcie wczytuje preparaty)
-	check("pracownia (P1, D1): karta stałej szerokości z boku, zakładki broni zamiast kafli, bez wiersza ławy (%s)" % str([ui._card.custom_minimum_size.x, ui.focus_band(),
-		ui._svc_tabs.visible, ui._arms_left.visible, ui._d_tag.visible, ui._d_tiers.get_index(), ui._redacted.get_index()]),
-		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and ui._svc_tabs.visible and not ui._arms_left.visible
-		and not ui._d_tag.visible and ui._d_tiers.get_index() == ui._redacted.get_index() + 1)
+	check("pracownia (P1, D1): karta stałej szerokości z boku, zakładki broni, wiersze części pod aktami (%s)" % str([ui._card.custom_minimum_size.x, ui.focus_band(),
+		ui._svc_tabs.visible, ui._d_tiers.get_index(), ui._redacted.get_index()]),
+		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and ui._svc_tabs.visible and _next_shown(ui._redacted) == ui._d_tiers)
 	var lab_tabs: Array = ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible)
 	check("pracownia (D2): zakładki tylko kupionych broni specjalnych (%d)" % lab_tabs.size(), not lab_tabs.is_empty()
 		and lab_tabs.all(func(t) -> bool: return Scrap.is_unlocked(t.weapon) and String(Weapons.def(t.weapon).key) in Scrap.LAB_WEAPONS))
-	check("pracownia (D3–D4): bez słojów i wydruku w karcie, słupki „teraz → po” najwyżej trzy", not ui._arms_side.visible and not ui._printout.is_visible_in_tree()
-		and ui._d_stats.get_parent() == ui._arms_detail and ui._d_stats.columns == 1 and ui._d_stats.get_child_count() <= 4)
+	check("pracownia (D3–D4): słupki „teraz → po” najwyżej trzy", ui._d_stats.get_parent() == ui._arms_detail and ui._d_stats.columns == 1 and ui._d_stats.get_child_count() <= 4)
 	check("pracownia (D3): próbki w nagłówku dziennika", ui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [4, 0, Scrap.LAB_SLOTS])
 	var rc_lens := Scrap.research_cost("lr7_diffuser")
 	check("pracownia (P1, P11): część do zlecenia — przycisk z ceną „%s” (bank %d), [%s] na taśmie" % [ui._action.text, Scrap.bank, Actions.key("menu_accept")],
@@ -4456,23 +4398,20 @@ func _lab_lathe() -> void:
 	Profile.set_fit("lr7", "muzzle", "")
 	station("lathe_bench")
 	ui.open("lathe")
-	ui._select(ui.LIST.find(Weapons.LR7))
-	ui._pick_opt(ui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"}))
+	ui._v_bench._select(ui.LIST.find(Weapons.LR7))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"}))
 	await frames(2)
-	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic
-		and ui._blueprint.paper and not ui._legacy_stage.visible)
+	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle")
 	check("tokarka (S3.2): licznik złomu w nagłówku — toczenie kosztuje złom", ui._drum_plate.visible)
-	check("tokarka (L2): zakładki broni zamiast kafli, bez kolumny ze zleceniem na szpikulcu",
-		ui._svc_tabs.visible and not ui._arms_left.visible and not ui._arms_side.visible)
-	check("tokarka (L2): bez wiersza ławy, wiersze części pod nazwą broni, rysunek pod nimi", not ui._d_tag.visible and ui._d_tiers.get_parent() == ui._arms_detail
-		and ui._d_tiers.get_index() == ui._d_title.get_index() + 1 and ui._blueprint.get_index() == ui._d_tiers.get_index() + 1)
+	check("tokarka (L2): zakładki broni, wiersze części pod nazwą broni, rysunek pod nimi", ui._svc_tabs.visible and ui._d_tiers.get_parent() == ui._arms_detail
+		and _next_shown(ui._d_title) == ui._d_tiers and _next_shown(ui._d_tiers) == ui._blueprint)
 	check("tokarka (L1): karta stałej szerokości z boku jak ława ARMS", is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75)
 	check("tokarka (L2): nagłówek KARTA ZLECENIA z zajętymi pozycjami tokarki", ui._svc_head.visible and ui._svc_head.title.text == tr("WORK ORDER CARD")
 		and ui._svc_head.code.text == tr("Lathe %d / %d") % [0, Scrap.LATHE_SLOTS])
 	check("tokarka (L2): schemat gotowy — przycisk z ceną", ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready")
 	var cmp: Array = ui._d_stats.get_children().filter(func(c: Node) -> bool: return c is HBoxContainer and c.get("bar") != null)
-	check("tokarka (L2): „teraz → po” jako słupki C3 ławy, najwyżej %d (%d)" % [ui._v_bench.LATHE_BARS, cmp.size()],
-		ui._d_stats.columns == 1 and cmp.size() >= 1 and cmp.size() <= ui._v_bench.LATHE_BARS)
+	check("tokarka (L2): „teraz → po” jako słupki C3 ławy, najwyżej %d (%d)" % [ui._v_lab.LATHE_BARS, cmp.size()],
+		ui._d_stats.columns == 1 and cmp.size() >= 1 and cmp.size() <= ui._v_lab.LATHE_BARS)
 	var V3D := preload("res://scripts/view3d.gd")
 	var lathe_n: Node = get_tree().get_first_node_in_group("lathe_bench")
 	var band: Vector2 = ui.focus_band()
@@ -4518,7 +4457,7 @@ func _lab_lathe() -> void:
 	var shot_a: Vector3 = lathe_st.focus_target()
 	ui._set_grind(true)
 	await frames(2)
-	var arms_g: Array = ui._arms_list().map(func(i: int) -> int: return int(ui.LIST[i]))
+	var arms_g: Array = ui._v_bench._arms_list().map(func(i: int) -> int: return int(ui.LIST[i]))
 	check("szlifierka (D1): zakładka tylko z bronią białą, karta OSTRZENIA z paskiem ostrza: %s" % str(arms_g),
 		not arms_g.is_empty() and arms_g.all(func(w: int) -> bool: return Weapons.def(w).is_melee()) and ui._svc_head.title.text == tr("SHARPENING CARD")
 		and ui._jobs.has("sharpen") and not ui._d_tiers.visible and not ui._blueprint.visible)
@@ -4539,7 +4478,7 @@ func _lab_lathe() -> void:
 	var SS3 := preload("res://scripts/station_state3d.gd")
 	check("szlifierka (L4): `grind|broń` w station_act — odczyt i odrzucenie śmieci", SS3.grind_weapon("grind|%d" % gw) == gw and SS3.grind_weapon("") == -1
 		and SS3.grind_weapon("gun|3") == -1)
-	ui._start_clean(gw)
+	ui._v_service._start_clean(gw)
 	await frames(3)
 	await get_tree().process_frame                              # pasek pracy ustawia klatka obrazu, nie krok fizyki
 	lst3.sync(0.1)
@@ -4567,7 +4506,7 @@ func _lab_lathe() -> void:
 			absf(snd.global_position.x - want_x) < 0.5 and absf(snd.global_position.x - lathe_st.global_position.x) > 15.0
 			and (loop_p == null or (loop_p as Node).get_parent() == snd))
 		Settings.reduce_fx = fx_was
-	ui._stop_clean()
+	ui._v_service._stop_clean()
 	lst3.sync(0.1)
 	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)
 	# STRIP_VIEW_PLAN.md E3: ostrzący widzi broń rozłożoną, a przy lekkim stępieniu samą krawędź; ostrze przy tarczy się chowa
@@ -4584,9 +4523,9 @@ func _lab_lathe() -> void:
 			if sv == null:
 				check("szlifierka (E3): widok rozłożonej broni jest gotowy", false)
 				break
-			ui._start_clean(gw)
+			ui._v_service._start_clean(gw)
 			lst3.sync(0.1)
-			ui.tick_clean(ui._clean_total * 0.4)
+			ui._v_service.tick_clean(ui._clean_total * 0.4)
 			for i in 20:
 				lst3.sync(0.1)
 			for i in 2:                                           # klatki obrazu, nie fizyki: pasek faz odświeża `_process`
@@ -4595,7 +4534,7 @@ func _lab_lathe() -> void:
 				% [int(lay[0]), "rozłożona" if lay[1] else "zbliżenie na krawędź", lst3._grind_motor, ui._work_bar._kind], sv.mode == "clean" and sv.shown() and sv.job.full == bool(lay[1])
 				and (sv.job.open() > 0.99) == bool(lay[1]) and sv.grinding() and lst3._grind_motor == 2 and lst3.grind_blade != null and not lst3.grind_blade.visible
 				and ui._work_bar._kind == ("sharpen_full" if lay[1] else "sharpen"))
-			ui._stop_clean()
+			ui._v_service._stop_clean()
 			for i in 30:
 				lst3.sync(0.1)
 			check("szlifierka (E3): przerwanie — broń złożona i schowana, silnik stoi, ostrze dalej %d%%" % int(lay[0]),
@@ -4621,9 +4560,6 @@ func _lab_lathe() -> void:
 	if lens_had:
 		Scrap.parts["lr7_lens"] = true
 	Profile.set_fit("lr7", "muzzle", lens_fit)
-	ui.open("bench")
-	check("ława: bez kolumny pracowni i z listą części na karcie", not ui._arms_side.visible or ui._page != 0)
-	ui.close()
 	Scrap.samples = samples0
 
 ## BENCH_CLARITY_PLAN.md C1–C2 (P-83 z Długą lufą, gniazdo Lufa): warianty gniazda mają różne zmiany (największy zysk i koszt, różnica
@@ -4643,13 +4579,13 @@ func _builds_card() -> void:
 	station("workshop")
 	await frames()
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	await frames(2)
-	var ops: Array = ui._options(Weapons.M83)
+	var ops: Array = ui._v_bench._options(Weapons.M83)
 	var bi: int = ops.find({"slot": "preset", "id": "b0"})
 	check("E6: ZESTAWY — po %d zestawach gracza dwa zalecane (b0, b1)" % Profile.PRESETS, bi == ops.find({"slot": "preset", "id": str(Profile.PRESETS - 1)}) + 1
 		and ops.has({"slot": "preset", "id": "b1"}))
-	ui._pick_opt(bi)
+	ui._v_bench._pick_opt(bi)
 	await frames(2)
 	var wb = ui._workbench
 	var name0 := Upgrades.build_name("m83", 0)
@@ -4666,7 +4602,7 @@ func _builds_card() -> void:
 	Scrap.parts[miss] = true
 	Scrap.changed.emit()
 	await frames(2)
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
 	await frames(2)
 	var act_full: String = ui._action.text
 	ui._act()
@@ -4674,7 +4610,7 @@ func _builds_card() -> void:
 	var info := Upgrades.build_info("m83", 0)
 	check("E6: komplet — „%s” montuje cały zestaw (cel zdjęty po gotowej części: „%s”)" % [act_full, Profile.target], act_full == tr("Fit set %s") % name0
 		and bool(info["fitted"]) and bool(info["complete"]) and Profile.target == "")
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
 	await frames(2)
 	check("E6: zamontowany zestaw — przycisk nieczynny „%s”" % ui._action.text, ui._action.text == tr("Set %s fitted") % name0 and ui._action.disabled)
 	# nagłówek: słowo roli; kafle gniazd: węzły etapów; KARTA
@@ -4791,9 +4727,9 @@ func _card_polish() -> void:
 		(a0 < 0.5 if fx_on else is_equal_approx(a0, 1.0)) and is_equal_approx(sup_c.modulate.a, 1.0))
 	ui._set_page(0)
 	await frames(2)
-	var arms: Array = ui._arms_list()
+	var arms: Array = ui._v_bench._arms_list()
 	var other := int(arms[(arms.find(ui._sel) + 1) % arms.size()])
-	ui._select(other)
+	ui._v_bench._select(other)
 	var mid: CanvasItem = ui._workbench._middle
 	var b0: float = mid.modulate.a
 	for _i in 30:
@@ -4824,8 +4760,8 @@ func _bench_clarity() -> void:
 	Scrap.parts["p64_long"] = true
 	Profile.set_fit("p64", "barrel", "p64_long")
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.P64))
-	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
+	ui._v_bench._select(ui.LIST.find(Weapons.P64))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
 	await frames(3)
 	var wb = ui._workbench
 	var by := {}
@@ -4852,7 +4788,7 @@ func _bench_clarity() -> void:
 	check("C2: zamontowana część — bez „AKTUALNY MONTAŻ” i bez przycisku „Zamontowana”", not wb._state.visible and ui._action.modulate.a < 0.01)
 	check("C2: zamówienie wg liczby wierszy (%d)" % (wb._payload["options"] as Array).size(),
 		is_equal_approx(wb._part_scroll.custom_minimum_size.y, wb.ORDER_ROW_H * mini((wb._payload["options"] as Array).size(), wb.ORDER_ROWS)))
-	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
 	await frames(2)
 	check("C2: podgląd innej części — napis stanu i przycisk wracają", wb._state.visible and wb._state.text == tr("PREVIEW · NOT FITTED") and ui._action.modulate.a > 0.99)
 	# C3: słupki „teraz / po zamianie”, jedno zdanie opisu, nota o darmowej wymianie, brakujący złom z paskiem postępu
@@ -4862,8 +4798,8 @@ func _bench_clarity() -> void:
 		and rows_c3.size() > 0 and wb._payload["legend"] == [tr("now"), tr("after the swap")])
 	var spread_row: Array = rows_c3.filter(func(r) -> bool: return r.value.text.contains("40"))
 	check("C3: rozrzut −40%% — zysk, słupek po dłuższy niż przed", spread_row.size() == 1 and spread_row[0].bar.after > spread_row[0].bar.before and spread_row[0].bar.col.g > spread_row[0].bar.col.r)
-	var fr: Vector2 = wb.bar_fracs(0.35, 0.2, true)
-	var fr2: Vector2 = wb.bar_fracs(16.0, 13.0, false)
+	var fr := Widgets.bar_fracs(0.35, 0.2, true)
+	var fr2 := Widgets.bar_fracs(16.0, 13.0, false)
 	check("C3: dłuższy = lepiej dla „mniej = lepiej” i „więcej = lepiej”: %s %s" % [fr, fr2], fr.y > fr.x and fr2.x > fr2.y and is_equal_approx(maxf(fr.x, fr.y), 0.85))
 	var full_desc := String(wb._payload["description_full"])
 	var lead := String(wb._payload["description"])
@@ -4897,13 +4833,13 @@ func _bench_clarity() -> void:
 	check("C3: za mało złomu — ile brakuje i pasek postępu: %s" % ui._action.text, ui._action.disabled and ui._action.text.contains(str(Scrap.part_cost("p64_match") - 30))
 		and prog != null and prog.visible and absf(prog.anchor_right - 30.0 / Scrap.part_cost("p64_match")) < 0.01)
 	Scrap.bank = bank0
-	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
 	await frames(2)
 	check("C3: bez podglądu — słupki „fabryczna / twoja broń”, bez paska postępu i noty", wb._payload["legend"] == [tr("factory gun"), tr("your gun")]
 		and not (wb._payload["bars"] as Array).is_empty() and not bool(wb._payload["buy_note"]) and (prog == null or not prog.visible))
 	# C4: pasek identyfikacji w nagłówku, kafle gniazd z zamontowaną częścią i licznikiem, zestawy przy nazwie, taśma wg kontekstu
 	check("C4: stan, zabójstwa i wprawa w pasku identyfikacji pod nazwą (od E6 zakładka KARTA), nie na karcie", wb._meta.get_parent() == wb._ident and wb._tally.get_parent().get_parent() == wb._ident
-		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._paper.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
+		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._summary.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
 	var tile: Button = null
 	var barrel_i := Parts.slots_of("p64").find("barrel")
 	if barrel_i >= 0 and barrel_i < wb._slots.get_child_count():
@@ -4914,7 +4850,7 @@ func _bench_clarity() -> void:
 	check("C4: zestawy jako przycisk przy nazwie broni, nie kafel; bez przycisku „Animacje”", wb._sets.visible and wb._slots.get_child_count() == Parts.slots_of("p64").size()
 		and not wb._middle.find_children("*", "Button", true, false).any(func(b: Node) -> bool: return (b as Button).text.begins_with(tr("Animations: on")) or (b as Button).text.begins_with(tr("Animations: off"))))
 	var tape_fitted: String = ui._controls_hint()
-	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
 	await frames(2)
 	var tape_buy: String = ui._controls_hint()
 	check("C4: taśma bez oględzin i zakładek, montaż tylko gdy możliwy: „%s” / „%s”" % [tape_fitted, tape_buy], not tape_buy.contains(ui._cap("menu_tab", false))
@@ -4925,7 +4861,7 @@ func _bench_clarity() -> void:
 	# C5: kropka „nowe” na etykiecie gniazda nad bronią; znaczniki zmian przy etykiecie tylko bez karteczki na filcu
 	var seen_long: bool = Profile.seen.has("part:p64_long")
 	Profile.seen.erase("part:p64_long")
-	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
 	await frames(3)
 	var hb: Button = null
 	for item in wb._hotspots:
@@ -4935,7 +4871,7 @@ func _bench_clarity() -> void:
 	var chips: Array = wb._payload.get("chips", [])
 	var match_name := tr("Match barrel")
 	var match_rec: Array = (wb._payload["options"] as Array).filter(func(r: Dictionary) -> bool: return String(r["name"]) == match_name)
-	check("C5: znaczniki = zmiany względem obecnego montażu (%s)" % str(chips), wb.world and not chips.is_empty() and str(chips) == str(match_rec[0]["delta"]))
+	check("C5: znaczniki = zmiany względem obecnego montażu (%s)" % str(chips), not chips.is_empty() and str(chips) == str(match_rec[0]["delta"]))
 	wb.felt_tag = true
 	wb._world_hotspots()
 	var hidden_with_tag: bool = not wb._chips.visible
@@ -4969,10 +4905,9 @@ func _bench_clarity() -> void:
 		TranslationServer.set_locale(["en", "pl"][pass_i % 2])
 		wb._set_rack(pass_i >= 2)
 		for i in ui.LIST.size():
-			ui._select(i)
+			ui._v_bench._select(i)
 			await frames(2)
-			ui._card.custom_minimum_size.x = 0.0
-			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			widest = maxf(widest, _content_width(ui))
 			ui._process(0.0)
 			await get_tree().process_frame
 			ui._process(0.0)
@@ -5000,11 +4935,10 @@ func _service_clarity() -> void:
 	var keep_loc := TranslationServer.get_locale()
 	for loc in ["en", "pl"]:
 		TranslationServer.set_locale(loc)
-		for i in ui._arms_list():
-			ui._select(int(i))
+		for i in ui._v_bench._arms_list():
+			ui._v_bench._select(int(i))
 			await frames(2)
-			ui._card.custom_minimum_size.x = 0.0
-			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			widest = maxf(widest, _content_width(ui))
 			ui._process(0.0)
 			await get_tree().process_frame
 			ui._process(0.0)
@@ -5019,13 +4953,13 @@ func _service_clarity() -> void:
 	var framing: Array = []
 	for aspect: float in [16.0 / 9.0, 21.0 / 9.0, 16.0 / 10.0]:
 		var bd := Vector2(0.0, 1.0 - card_w / (ui.size.y * aspect))
-		for i in ui._arms_list():
-			ui._select(int(i))
+		for i in ui._v_bench._arms_list():
+			ui._v_bench._select(int(i))
 			var w := int(ui.LIST[int(i)])
 			if Weapons.def(w).is_melee():
 				continue
 			var key := String(Weapons.def(w).key)
-			var box: AABB = GunStage.stable_bounds(key)
+			var box: AABB = GunShape.stable_bounds(key)
 			var t: Vector3 = StationShot.target(svc.global_position, svc.get("models"), {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
 			var fr: Dictionary = svc.focus_frame(aspect, bd, 0.0)
 			var a: Vector3 = StationShot.project(t + Vector3(-box.size.x * 0.5, 0.0, CleanTable.GUN_Z), fr, aspect)
@@ -5038,14 +4972,14 @@ func _service_clarity() -> void:
 				framing.append("%.2f %s %.2f–%.2f y %.2f" % [aspect, key, x0, x1, a.y])
 	check("K1: broń na płótnie w pasie obok karty (16:9, 21:9, 16:10; pas %.2f–%.2f przy tym oknie), karabin ≥ 55%% pasa %s" % [band.x, band.y, str(framing)],
 		framing.is_empty() and band.y - band.x > 0.4)
-	# K2: każda informacja raz — bez mety ławy, numer tylko na tabliczce, stan w wierszu nazwy, zakładki bez „%”
-	ui._select(ui.LIST.find(Weapons.M83))
-	ui._pick_opt(0)
+	# K2: każda informacja raz — numer tylko na tabliczce, stan w wierszu nazwy, zakładki bez „%”
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._pick_opt(0)
 	await frames(2)
 	var nrow: Node = ui._d_panel.get_child(0)
 	var cond_row = nrow.get_meta("cond", null)
-	check("K2: bez mety ławy i tytułu karty — nazwa i stan w jednym wierszu (%s · %s)" % [nrow.get_meta("name").text if nrow.has_meta("name") else "—", cond_row.value.text if cond_row != null else "—"],
-		not ui._d_tag.is_visible_in_tree() and not ui._d_title.is_visible_in_tree() and nrow.has_meta("name") and nrow.get_meta("name").text == "M-83"
+	check("K2: bez tytułu karty — nazwa i stan w jednym wierszu (%s · %s)" % [nrow.get_meta("name").text if nrow.has_meta("name") else "—", cond_row.value.text if cond_row != null else "—"],
+		not ui._d_title.is_visible_in_tree() and nrow.has_meta("name") and nrow.get_meta("name").text == "M-83"
 		and cond_row != null and cond_row.value.text == "35%" and cond_row.value.get_theme_color("font_color") == ServiceView.RED)
 	check("K2: stan raz — bez wiersza „Condition” w formularzu", ui._d_panel.get_children().filter(func(c: Node) -> bool: return c is GridContainer)
 		.all(func(g: Node) -> bool: return g.get_children().all(func(r: Node) -> bool: return not (r is Widgets.FormRow and (r.get_child(0) as Label).text == tr("Condition")))))
@@ -5076,18 +5010,18 @@ func _service_clarity() -> void:
 		and rc.effect.text.ends_with("→ " + tr("none")) and rc.action.text == tr("%d s · no scrap") % ceili(ct)
 		and ui._d_panel.find_children("*", "Control", true, false).all(func(c: Node) -> bool: return not c.has_method("_ang")))
 	var counts: Array = []
-	for i in ui._arms_list():
-		ui._select(int(i))
+	for i in ui._v_bench._arms_list():
+		ui._v_bench._select(int(i))
 		var d := Weapons.def(int(ui.LIST[int(i)]))
 		var want: Array = ["sharpen"] if d.is_melee() else (["clean", "barrel", "springs"] if d.can_jam() else ["clean"])
 		if ui._jobs.keys() != want:
 			counts.append("%s %s" % [d.key, str(ui._jobs.keys())])
 	check("K3: wiersze wg rodzaju broni (palna 3, biała OSTRZE, energetyczna 1) %s" % str(counts), counts.is_empty())
-	ui._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
 	var saved_bank: int = Scrap.bank
 	Profile.worn = {"m83": {"springs": 65.0, "barrel": 10.0}}
 	Scrap.bank = 5
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "springs"}))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "service", "id": "springs"}))
 	var prog: Control = ui._action.get_node_or_null("ScrapProgress")
 	var cost := int(Scrap.SERVICE_COST["springs"])
 	check("K3: brak złomu — przycisk mówi, ile brakuje, pasek złomu %s: %s" % [str(prog.anchor_right) if prog != null else "—", ui._action.text],
@@ -5099,14 +5033,14 @@ func _service_clarity() -> void:
 	click.pressed = true
 	ui._jobs["clean"].gui_input.emit(click)
 	check("K3: klik w wiersz wybiera czynność (czyszczenie obwiedzione, przycisk „%s”)" % ui._action.text,
-		String(ui._options(Weapons.M83)[ui._opt]["id"]) == "clean" and ui._jobs["clean"].lit and not ui._jobs["springs"].lit and ui._action.modulate.a > 0.5)
+		String(ui._v_bench._options(Weapons.M83)[ui._opt]["id"]) == "clean" and ui._jobs["clean"].lit and not ui._jobs["springs"].lit and ui._action.modulate.a > 0.5)
 	Profile.worn = {}
 	# K4: taśma tylko z klawiszami, które teraz coś robią
 	var pad := Actions.pad_mode
 	var enter: String = ui._cap("menu_accept", pad)
 	var job_keys: String = tr("%s job") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))     # S1: wiersze — W / S
-	var ops3: Array = ui._options(Weapons.M83)
-	ui._pick_opt(ops3.find({"slot": "service", "id": "clean"}))
+	var ops3: Array = ui._v_bench._options(Weapons.M83)
+	ui._v_bench._pick_opt(ops3.find({"slot": "service", "id": "clean"}))
 	var tape: String = ui._controls_hint()
 	check("K4: brudna broń — taśma „%s”: ENTER z nazwą czynności, bez A / D (jedna czynność do zrobienia)" % tape.replace(StationKit.KEY_OPEN, "[").replace(StationKit.KEY_CLOSE, "]"),
 		tape.contains(tr("%s hold: clean") % enter) and not tape.contains(job_keys) and ui._hint.text == StationKit.tape_text(tape))
@@ -5116,13 +5050,13 @@ func _service_clarity() -> void:
 	check("K4: czysta broń — taśma bez ENTER i bez A / D", not tape.contains(enter) and not tape.contains(job_keys) and tape.contains(tr("%s close") % ui._cap("menu_back", pad)))
 	Profile.cond = {"m83": 35.0}
 	Profile.worn = {"m83": {"barrel": 10.0}}
-	ui._pick_opt(ops3.find({"slot": "service", "id": "barrel"}))
+	ui._v_bench._pick_opt(ops3.find({"slot": "service", "id": "barrel"}))
 	tape = ui._controls_hint()
 	check("K4: wymiana przed progiem — taśma bez ENTER", not tape.contains(enter) and ui._action.modulate.a == 0.0)
 	Profile.worn = {"m83": {"springs": 65.0}}
 	var bank0: int = Scrap.bank
 	Scrap.bank = 999
-	ui._pick_opt(ops3.find({"slot": "service", "id": "springs"}))
+	ui._v_bench._pick_opt(ops3.find({"slot": "service", "id": "springs"}))
 	tape = ui._controls_hint()
 	check("K4: sprężyny do wymiany i brudna broń — A / D i „%s”" % (tr("%s replace springs") % "ENTER"), tape.contains(job_keys) and tape.contains(tr("%s replace springs") % enter))
 	Scrap.bank = 5
@@ -5134,8 +5068,8 @@ func _service_clarity() -> void:
 	var sv = ui._v_service
 	Profile.cond = {"m83": 35.0}
 	Profile.worn = {"m83": {"springs": 75.0}}
-	ui._select(ui.LIST.find(Weapons.M83))
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "barrel"}))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "service", "id": "barrel"}))
 	ui._process(0.0)
 	var right_edge: float = ui.focus_band().y * ui.size.x
 	var bad: Array = []
@@ -5159,19 +5093,19 @@ func _service_clarity() -> void:
 		sv.anchor("springs").x < sv.anchor("clean").x and sv.anchor("clean").x < sv.anchor("barrel").x)
 	sv.label_btns["springs"].pressed.emit()
 	ui._process(0.0)
-	check("K5: klik w etykietę wybiera wiersz karty (sprężyny)", String(ui._options(Weapons.M83)[ui._opt]["id"]) == "springs" and ui._jobs["springs"].lit
+	check("K5: klik w etykietę wybiera wiersz karty (sprężyny)", String(ui._v_bench._options(Weapons.M83)[ui._opt]["id"]) == "springs" and ui._jobs["springs"].lit
 		and bool(sv.label_btns["springs"].get_meta("lit")))
 	var kinds: Array = []
-	for i in ui._arms_list():
-		ui._select(int(i))
+	for i in ui._v_bench._arms_list():
+		ui._v_bench._select(int(i))
 		ui._process(0.0)
 		var d := Weapons.def(int(ui.LIST[int(i)]))
 		if sv.label_btns.keys() != ui._jobs.keys() or not sv.labels.visible:
 			kinds.append("%s %s" % [d.key, str(sv.label_btns.keys())])
 	check("K5: etykiety = wiersze karty dla każdej broni (biała OSTRZE, energetyczna samo czyszczenie) %s" % str(kinds), kinds.is_empty())
-	ui._select(ui.LIST.find(Weapons.M83))
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "clean"}))
-	ui._start_clean(Weapons.M83)
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "service", "id": "clean"}))
+	ui._v_service._start_clean(Weapons.M83)
 	ui._process(0.0)
 	check("K5: w trybie pracy etykiet nie ma", ui.work_mode() and not sv.labels.visible)
 	ui._interrupt_clean()
@@ -5188,15 +5122,15 @@ func _bench_record() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	station("workshop")
 	ui.open("bench")
-	ui._select(ui.LIST.find(Weapons.M83))
-	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
+	ui._v_bench._select(ui.LIST.find(Weapons.M83))
+	ui._v_bench._pick_opt(ui._v_bench._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
 	await frames(3)
 	var wb = ui._workbench
 	check("ława: metryka z numerem, zabójstwami i wprawą", wb._serial.text.contains("86-") and wb._tally.count == Profile.kills("m83") and wb._mastery.level == Profile.mastery_level("m83"))
 	check("ława: VU magazynka — tłumik ścisza, cień = obecny montaż", wb._vu.visible and wb._vu_meter.ghost > wb._vu_meter.value and wb._vu_meter.value > 0.0)
-	var tags_ok: bool = wb._rack.get_children().all(func(c: Node) -> bool: return c.has_meta("tab")) and wb._parts.get_children().all(func(c: Node) -> bool: return c is Widgets.OrderRow)
+	var tags_ok: bool = wb._rack.get_children().all(func(c: Node) -> bool: return c is Widgets.TabButton) and wb._parts.get_children().all(func(c: Node) -> bool: return c is Widgets.OrderRow)
 	check("ława: bronie jako zakładki kartoteki, części jako wiersze zamówienia (E4)", tags_ok and wb._order_head.title.text == tr("PARTS ORDER") and wb._rack.get_child_count() > 0 and wb._parts.get_child_count() > 0)
-	check("ława: gniazda jako szablony z nazwą na przyciemnionej macie", wb._hotspots.size() > 0 and String(wb._hotspots[0]["button"].text).length() > 2 and wb.stage.modulate.r < 1.0)
+	check("ława: gniazda jako szablony z nazwą", wb._hotspots.size() > 0 and String(wb._hotspots[0]["button"].text).length() > 2)
 	# E4: pieczątka „ZAMONTOWANO” dopiero po włożeniu części; pracownia jako dziennik z nagłówkiem druku
 	var had: bool = Scrap.parts.has("m83_pbs1")
 	var keep_fit := Profile.fitted("m83", "muzzle")
@@ -5227,7 +5161,7 @@ func _bench_record() -> void:
 	for loc in ["en", "pl"]:
 		TranslationServer.set_locale(loc)
 		ui._refresh()
-		ui._on_research_result("lr7_lens", true, "ok")
+		ui._v_lab._on_research_result("lr7_lens", true, "ok")
 		await frames(3)
 		var lst: Control = ui._arms_paper.get_meta("stamp")
 		check("pracownia (%s): po przyjętym badaniu pieczątka „%s”, nie zachodzi na wpisy %s" % [loc, lst.text, str(_stamp_hits(lst, ui._arms_paper, [ui._cork]))],
@@ -5247,34 +5181,34 @@ func _service_card() -> void:
 	Profile.worn = {"m83": {"springs": 65.0, "barrel": 10.0}}
 	ui.open("service")
 	ui._sel = ui.LIST.find(Weapons.M83)
-	ui._opt = ui._first_part_opt()
+	ui._opt = ui._v_bench._first_part_opt()
 	ui._refresh()
-	var adv: Dictionary = ui._service_advice(Weapons.M83)
-	var ops: Array = ui._options(Weapons.M83)
+	var adv: Dictionary = StationKit.service_advice(Weapons.M83)
+	var ops: Array = ui._v_bench._options(Weapons.M83)
 	var top: Label = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c.has_meta("advice"))[0] as Label
 	check("zalecenie: zmęczone sprężyny (czyszczenie do 67%%) są pilne, kursor na ich wierszu: %s" % str(adv),
 		int(adv.get("level", -9)) == 2 and String(adv.get("id", "")) == "springs" and String(ops[ui._opt]["id"]) == "springs" and top != null and top.text == String(adv["text"]))
 	check("K3: wymiana sprężyn — skutek w wierszu (%s), przycisk z ceną: %s" % [ui._jobs["springs"].effect.text, ui._action.text], not ui._action.disabled
 		and ui._jobs["springs"].effect.text.ends_with("→ 100%") and ui._action.text.begins_with(tr("Replace springs  ·  %d scrap") % int(Scrap.SERVICE_COST["springs"])))
-	ui._pick_opt(ops.find({"slot": "service", "id": "barrel"}))
+	ui._v_bench._pick_opt(ops.find({"slot": "service", "id": "barrel"}))
 	check("K3: lufa zużyta w 10%% — bez przycisku, w wierszu próg wymiany szarym drukiem: %s" % ui._jobs["barrel"].action.text, ui._action.modulate.a == 0.0
 		and ui._jobs["barrel"].action.text == tr("replace below %d%%") % int(100.0 - Profile.SERVICE_DUE)
 		and ui._jobs["barrel"].action.get_theme_color("font_color") == UiTheme.INK_MUTED and ui._jobs["barrel"].bar.after < 0.0)
 	# E3 (ST-02): karta znika, trzy przyrządy z manometrem, kartka do zrobienia, w lewo / w prawo = przyrząd, przytrzymanie czyszczenia
-	check("K3: trzy wiersze czynności, wybrany obwiedziony, formularz bez podglądu 3D", ui._jobs.size() == 3 and not ui._legacy_stage.is_visible_in_tree()
+	check("K3: trzy wiersze czynności, wybrany obwiedziony, formularz karty", ui._jobs.size() == 3
 		and ui._svc_head.is_visible_in_tree() and ui._jobs["barrel"].lit
-		and not ui._jobs["clean"].lit and bool(ui._arms_paper.get_meta("service", false)) and not ui._d_tiers.visible)
+		and not ui._jobs["clean"].lit and not ui._d_tiers.visible)
 	check("K3: stan 90%% (czyszczenie nic nie da — limit sprężyn %d%% na kresce), sprężyny 35%% → 100%%" % int(Profile.clean_cap("m83")),
 		is_equal_approx(ui._jobs["clean"].bar.value, 0.9) and is_equal_approx(ui._jobs["clean"].bar.mark, Profile.clean_cap("m83") / 100.0)
 		and ui._jobs["clean"].bar.after < 0.0 and is_equal_approx(ui._jobs["springs"].bar.value, 0.35) and ui._jobs["springs"].bar.after == 1.0
 		and ui._jobs["springs"].value.text == "35% → 100%")
 	var m83_tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
-	check("K1: bez żółtej kartki — pilną broń wskazuje czerwony róg zakładki", m83_tab.urgent and not ui._arms_left.is_visible_in_tree())
+	check("K1: pilną broń wskazuje czerwony róg zakładki", m83_tab.urgent)
 	var up_ev := _key_event("menu_up", true)
 	var opt0: int = ui._opt
 	ui._input(up_ev)
 	check("konserwacja (S1): [W] przechodzi na poprzedni przyrząd", ui._opt == opt0 - 1 or ui._opt == 0)
-	ui._pick_opt(ops.find({"slot": "service", "id": "clean"}))
+	ui._v_bench._pick_opt(ops.find({"slot": "service", "id": "clean"}))
 	Profile.cond = {"m83": 50.0}
 	ui._refresh()
 	var acc_down := _key_event("menu_accept", true)
@@ -5282,14 +5216,14 @@ func _service_card() -> void:
 	if acc_down != null:
 		ui._input(acc_down)
 		var started: bool = ui._clean_w == Weapons.M83 and ui._hold_clean
-		ui.tick_clean(0.5)
+		ui._v_service.tick_clean(0.5)
 		var moved: bool = ui._jobs["clean"].bar.value > 0.5 and ui._jobs["clean"].value.text.ends_with("→ %d%%" % int(Profile.clean_cap("m83")))
 		ui._input(acc_up)
 		check("konserwacja: przytrzymanie czyści (pasek idzie), puszczenie przerywa", started and moved and ui._clean_w < 0 and not ui._hold_clean and is_equal_approx(Profile.condition("m83"), 50.0))
 	Profile.cond = {}
 	Profile.worn = {}
 	ui._refresh()
-	check("broń sprawna: zalecenie bez pracy, zakładka bez czerwonego rogu", int(ui._service_advice(Weapons.M83)["level"]) == -1 and not m83_tab.urgent)
+	check("broń sprawna: zalecenie bez pracy, zakładka bez czerwonego rogu", int(StationKit.service_advice(Weapons.M83)["level"]) == -1 and not m83_tab.urgent)
 	ui.close()
 	# LOCKER_CLARITY_PLAN.md K1–K2, K5: szafka jako karta formularza — zakładki teczki, stała szerokość, bez licznika złomu, jeden stan na wiersz
 	station("locker_station")

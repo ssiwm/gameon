@@ -1,135 +1,72 @@
-extends RefCounted
-## Zakładka ARMS (WORKSHOP_IMMERSION_PLAN.md R0.3): kafle broni, karta szczegółów z porównaniem, ława rusznikarza (GunsmithPanel —
-## gniazda, części, zestawy) i papierowe wiersze karty. Wspólna dla ławy, konserwacji, pracowni i tokarki (MODE_PAGES — strona 0).
-## Wydzielone z workshop_ui.gd bez zmiany zachowania, jak widoki z 1.7.420: stan panelu (kafle, etykiety, wybór) zostaje
-## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. Po funkcje, z których korzysta panel, inne widoki albo testy,
-## panel sięga funkcjami o tych samych nazwach.
+extends "res://scripts/stations/station_view.gd"
+## Zakładka ARMS (WORKSHOP_IMMERSION_PLAN.md R0.3): ława rusznikarza (GunsmithPanel — gniazda, części, zestawy) i kartka broni wspólna dla
+## konserwacji, pracowni i tokarki (MODE_PAGES — strona 0). Co stoi pod kursorem, liczy `_pick`; treść kartki i przycisk dają widoki stanowisk
+## (`fill_card` w service_view.gd i lab_view.gd). Stan i kontrolki kartki trzyma panel (`ui`).
 
 const Actions := preload("res://scripts/actions.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
-const GunIcon := preload("res://scripts/gun_icon.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Parts := preload("res://scripts/parts.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
-const Throwables := preload("res://scripts/throwables.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
-const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
-const LATHE_BARS := 3                    ## tokarka (L2): tyle słupków „teraz → po” na karcie zlecenia
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 
-var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
-var panel_rows: RowPool                  ## wiersze `ui._d_panel`: czynności konserwacji albo droga części (pracownia, tokarka)
-var stat_rows: RowPool                   ## wiersze `ui._d_stats`: tabela albo słupki „teraz → po”
-var tier_rows: RowPool                   ## wiersze `ui._d_tiers`: części tokarki i pracowni
+var tier_rows: RowPool                   ## wiersze `ui._d_tiers`: części broni (pracownia, tokarka)
+var panel_rows: RowPool                  ## wiersze `ui._d_panel`: czynności (konserwacja, szlifierka) albo droga części (pracownia, tokarka)
+var stat_rows: RowPool                   ## wiersze `ui._d_stats`: słupki „teraz → po” albo parametry broni (pracownia, tokarka)
 
-func _init(panel: Control) -> void:
-	ui = panel
-
-func _make_tile(w: int, idx: int) -> Widgets.Tile:
-	var t := Widgets.Tile.new()
-	t.weapon = w
-	var ic := GunIcon.new()
-	var d: RefCounted = Weapons.base_def(w)
-	ic.plate = true
-	ic.k = 0.3
-	ic.set_gun(int(d.gun_row), d.tracer_color, Color.WHITE)
-	_dress_tile(t, ic, String(d.name))
-	_add_bar(t, Widgets.TierBar.new())
-	t.pressed.connect(ui._select.bind(idx))
-	return t
-
-## Wspólna ramka kafla: style stanów, miniatura w polu po lewej, nazwa i (pusta) linia stanu. Wysoki kafel (wygląd) — obie linie wyśrodkowane.
-func _dress_tile(t: Widgets.CardTile, icon: Control, title: String) -> void:
-	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
-		t.add_theme_stylebox_override(st, UiTheme.tile_box("hover" if st == "hover" else "normal"))
-	icon.position = Vector2(4, 5)
-	icon.size = Vector2(54, t.custom_minimum_size.y - 10.0)
-	t.add_child(icon)
-	t.icon_node = icon
-	var mid = (t.custom_minimum_size.y - ui.TILE_H) * 0.5
-	t.name_label = UiTheme.label(title, 10, UiTheme.TEXT)
-	t.name_label.position = Vector2(64, 6.0 + mid)
-	t.add_child(t.name_label)
-	t.state_label = UiTheme.label("", 8, UiTheme.MUTED)
-	t.state_label.position = Vector2(64, 25.0 + mid)
-	t.add_child(t.state_label)
-
-## Cena z monetą w linii stanu (zaopatrzenie).
-func _add_price(t: Widgets.CardTile) -> void:
-	t.coin = Widgets.Coin.new()
-	t.coin.position = Vector2(64, 26)
-	t.add_child(t.coin)
-	t.price_label = UiTheme.label("", 10, ui.GOLD)
-	t.price_label.position = Vector2(76, 23)
-	t.add_child(t.price_label)
-
-## Jedyny wskaźnik kafla: kropki przy prawej krawędzi.
-func _add_bar(t: Widgets.CardTile, bar: Control) -> void:
-	t.bar = bar
-	t.add_child(bar)
-	t.place_bar()
-
+## Kartka broni konserwacji, pracowni i tokarki (ława ma `_workbench`). Kolejność jest jedna: nagłówek druku, nazwa broni, linijka akt
+## (pracownia), wiersze części, droga na korku (pracownia) albo rysunek części (tokarka), czynności albo zdanie, „teraz → po”, opis i geody.
+## Czego stanowisko nie używa, to chowa.
 func _build_detail() -> Control:
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
+	v.custom_minimum_size.x = ui.DETAIL_W
 	v.add_theme_constant_override("separation", 4)
 	ui._arms_detail = v
 	ui._v_service.build_head(v)
-	ui._cork = LabArt.CorkChain.new()                        # pracownia (ST-05): tablica korkowa z łańcuchem kroków
-	ui._cork.visible = false
-	v.add_child(ui._cork)
-	ui._dossier_head = UiTheme.mono(UiTheme.ink("", 7, UiTheme.INK_MUTED))       # akta Obiektu 86 (sprzęt bunkra — cyrylica, D1a)
-	ui._dossier_head.visible = false
-	v.add_child(ui._dossier_head)
+	ui._d_title = Widgets.ink_heading()
+	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ui._d_title.custom_minimum_size.y = 32.0                 # miejsce na pieczątkę „ZBADANO” / „PRZYJĘTO” obok nazwy
+	v.add_child(ui._d_title)
 	ui._redacted = LabArt.Redacted.new()
 	ui._redacted.color = UiTheme.INK
 	ui._redacted.visible = false
 	v.add_child(ui._redacted)
-	ui._blueprint = LabArt.Blueprint.new()                   # tokarka (ST-06): rysunek części z drukarki zamiast sceny z bronią
+	ui._d_tiers = VBoxContainer.new()
+	ui._d_tiers.add_theme_constant_override("separation", 1)
+	v.add_child(ui._d_tiers)
+	tier_rows = RowPool.new(ui._d_tiers)
+	ui._cork = LabArt.CorkChain.new()
+	ui._cork.visible = false
+	v.add_child(ui._cork)
+	ui._blueprint = LabArt.Blueprint.new()
 	ui._blueprint.visible = false
 	v.add_child(ui._blueprint)
-	ui._d_stage = GunStage.new()
-	ui._d_stage.custom_minimum_size = Vector2(0, 76)
-	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki montażu (I4)
-	v.add_child(ui._d_stage)
-	ui._d_title = _ink_heading()
-	v.add_child(ui._d_title)
-	ui._d_tag = UiTheme.ink("", 8, UiTheme.INK_MUTED)
-	v.add_child(ui._d_tag)
 	ui._d_panel = VBoxContainer.new()
 	ui._d_panel.add_theme_constant_override("separation", 3)
 	v.add_child(ui._d_panel)
 	panel_rows = RowPool.new(ui._d_panel)
 	ui._d_stats = GridContainer.new()
-	ui._d_stats.columns = 4                                  # parametr | teraz | → po zmianie | korzyść / koszt
 	ui._d_stats.add_theme_constant_override("h_separation", 10)
 	ui._d_stats.add_theme_constant_override("v_separation", 1)
 	v.add_child(ui._d_stats)
 	stat_rows = RowPool.new(ui._d_stats)
-	v.add_child(_paper_rule())
-	ui._d_tiers = VBoxContainer.new()
-	ui._d_tiers.add_theme_constant_override("separation", 1)
-	v.add_child(ui._d_tiers)
-	tier_rows = RowPool.new(ui._d_tiers)
+	v.add_child(Widgets.paper_rule())
 	ui._d_text = UiTheme.ink("", 8)
+	ui._d_text.add_theme_font_override("font", UiTheme.whisper_font())      # opis maszynopisem, jak reszta druku
 	ui._d_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._d_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
+	ui._d_text.custom_minimum_size.x = ui.DETAIL_W
 	v.add_child(ui._d_text)
-	ui._action = Button.new()
-	ui._action.focus_mode = Control.FOCUS_NONE
-	ui._action.add_theme_font_size_override("font_size", 10)
-	ui._action.add_theme_color_override("font_disabled_color", UiTheme.BONE_DIM)     # wyłączona akcja niesie podpowiedź („wybierz gniazdo”)
-	ui._action.pressed.connect(ui._act)
-	v.add_child(ui._action)
+	ui._v_lab.build_geodes(v)
 	return v
 
 ## Opcje części broni `w` w kolejności gniazd: [{slot, id}] — id "" to element fabryczny gniazda. Na końcu „SERVICE / clean”: czyszczenie
@@ -169,18 +106,6 @@ static func build_index(o: Dictionary) -> int:
 	var id := String(o.get("id", ""))
 	return int(id.substr(1)) if String(o.get("slot", "")) == "preset" and id.begins_with("b") else -1
 
-## Wiersz zalecanego zestawu: „ZALECANY · CISZA  ·  PBS-1, Magazynek RPK, Kolba AKMS” i stan (zamontowany / komplet / 2/3 · brakuje …).
-func _build_row(key: String, bi: int) -> Array:
-	var info := Upgrades.build_info(key, bi)
-	var names: Array = (info["ids"] as Array).map(func(x) -> String: return Upgrades.short_name(String(x)))
-	var text := tr("Recommended · %s") % String(info["name"]) + "  ·  " + ", ".join(names)
-	if bool(info["fitted"]):
-		return [text, tr("fitted"), UiTheme.INK_GAIN]
-	if bool(info["complete"]):
-		return [text, tr("complete"), UiTheme.INK_GAIN]
-	return [text, "%d/%d  ·  %s" % [(info["owned"] as Array).size(), (info["ids"] as Array).size(),
-		Upgrades.cost_text({"scrap": int(info["scrap"]), "samples": int(info["samples"])})], UiTheme.INK_PRICE]
-
 ## Zalecany zestaw: montuje części, które drużyna ma; pierwsza brakująca staje się celem postaci (E4) — jeden klawisz.
 func _fit_build(w: int, key: String, bi: int) -> void:
 	var info := Upgrades.build_info(key, bi)
@@ -199,17 +124,17 @@ func _fit_build(w: int, key: String, bi: int) -> void:
 		ui._say(tr("Fitted set %s.") % String(info["name"]), UiTheme.OK)
 	else:
 		ui._say(tr("Fitted what the squad has · target: %s") % Upgrades.part_name(String(missing[0])), UiTheme.OK)
-	ui._success_fx(-6.0, false)
+	ui._v_fx._success_fx(-6.0, false)
 	if Profile.fit_code(w) != before:
-		ui._present_committed(w, before)
+		_present_committed(w, before)
 	else:
 		ui._refresh()
 
 ## Słowo roli zamontowanego zestawu (nagłówek karty, E6 / P6): największy zysk względem fabrycznej broni; fabryczna — „fabryczna”.
-func _fit_role(w: int, key: String, cur: RefCounted) -> String:
-	if Profile.fit_code(w) == 0:
+func _fit_role(p: GunPick) -> String:
+	if Profile.fit_code(p.w) == 0:
 		return tr("factory")
-	for c: Dictionary in _field_changes(key, _built_with(w, key, {}), cur):
+	for c: Dictionary in Upgrades.changes(p.key, _built_with(p.w, p.key, {}), p.cur):
 		if int(c["kind"]) > 0 and String(c["role"]) != "" and String(c["role"]) != "special":
 			return tr(String(c["role"])).to_upper()
 	return ""
@@ -221,9 +146,8 @@ func _slot_nodes(key: String, slot: String) -> Array:
 		out.append(Upgrades.stage(String(p["id"])))
 	return out
 
-## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
 ## Tokarka (LATHE_CLARITY_PLAN.md D1–D2): zakładka SZLIFIERKA — ostrze kupionej broni białej (przy włączonym zużyciu); TOKARKA — części
-## kupionej broni specjalnej. Niekupione bronie nie mają zakładki — liczy je jedna linijka pod wierszami części (`_lathe_more`).
+## kupionej broni specjalnej. Niekupione bronie nie mają zakładki — liczy je jedna linijka pod wierszami części (lab_view.gd `_lathe_more`).
 func _lathe_ops(w: int, grind: bool) -> Array:
 	var out: Array = []
 	var key := String(Weapons.def(w).key)
@@ -237,91 +161,6 @@ func _lathe_ops(w: int, grind: bool) -> Array:
 			for p in Parts.in_slot(key, String(s)):
 				out.append({"slot": s, "id": String(p["id"])})
 	return out
-
-## LATHE_CLARITY_PLAN.md L2: „teraz → po” na karcie zlecenia jako słupki C3 ławy (`gunsmith_panel.gd` `_present_bars`) — najwyżej
-## LATHE_BARS największych zmian, „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) wpisem. Pełne porównanie zostaje na ławie.
-func _lathe_bars(bars: Array) -> void:
-	if bars.is_empty():
-		return
-	(stat_rows.take(&"legend", _new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [tr("now"), tr("after the swap"), tr("longer = better")]
-	for c: Dictionary in bars.slice(0, LATHE_BARS):
-		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
-		put_change(stat_rows, c, col)
-
-static func _new_legend() -> Label:
-	var l := Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
-	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	return l
-
-## Wiersz zmiany `c` ({label, text, a, b, lower, bool}) na liście `rows`: słupek „teraz → po” albo sam wpis, gdy zmiana nie ma skali
-## (tokarka, pracownia, prasa).
-func put_change(rows: RowPool, c: Dictionary, col: Color) -> void:
-	if bool(c.get("bool", false)):
-		(rows.take(&"entry", _new_entry) as Widgets.FormRow).put(String(c["label"]), String(c["text"]), col)
-		return
-	var fr: Vector2 = ui._workbench.bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-	(rows.take(&"bar", _new_bar) as Widgets.CompareRow).put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
-
-static func _new_entry() -> Widgets.FormRow:
-	return Widgets.FormRow.new("", "")
-
-static func _new_bar() -> Widgets.CompareRow:
-	return Widgets.CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)
-
-## Wiersz tabeli karty: parametr, teraz, po zmianie, ocena. Podgląd części pokazuje tylko to, co się zmienia.
-func _stat_row(now: Array, next: Array, cur: RefCounted, preview: RefCounted) -> void:
-	var changed := String(next[1]) != String(now[1])
-	if preview != null and not changed:
-		return
-	# zmiana: nowa wartość i słowna ocena („korzyść” / „koszt” — od 1.7.460; kompromisem jest cała część, nie jeden parametr) — kolor tylko ją
-	# wzmacnia. Strzałka „→” nie ocenia: więcej nie zawsze znaczy lepiej (masa, grzanie), więc ↑ / ↓ myliłyby kierunek liczby z oceną.
-	var kind := _change_kind(String(now[0]), cur, preview) if preview != null else 0
-	var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
-	_stat_cell(&"stat", 9, String(now[0]), UiTheme.INK_MUTED)
-	_stat_cell(&"stat", 9, UiTheme.num_text(String(now[1])), UiTheme.INK)
-	_stat_cell(&"stat", 9, UiTheme.num_text("→ %s" % String(next[1])) if changed else "", col)
-	_stat_cell(&"verdict", 7, (tr("Gain") if kind > 0 else (tr("Cost") if kind < 0 else "")).to_lower(), col)
-
-func _stat_cell(kind: StringName, size: int, text: String, col: Color) -> void:
-	var l: Label = stat_rows.take(kind, UiTheme.ink.bind("", size))
-	l.text = text
-	Widgets.Pen.tint(l, col)
-
-## D2: „+2 w późniejszej strefie · +1 do kupienia przy ławie” — bronie specjalne bez zakładki na tokarce; "" — wszystkie mają zakładkę.
-func _lathe_more() -> String:
-	var later := 0
-	var buy := 0
-	for k in Scrap.LAB_WEAPONS:
-		var w := Weapons.index_of(String(k))
-		if w < 0 or Scrap.is_unlocked(w) or not ui.LIST.has(w):
-			continue
-		if Scrap.is_later(w):
-			later += 1
-		else:
-			buy += 1
-	var bits: Array = []
-	if later > 0:
-		bits.append(tr("+%d in a later zone") % later)
-	if buy > 0:
-		bits.append(tr("+%d to buy at the bench") % buy)
-	return "  ·  ".join(bits)
-
-func _queue_summary(skip_batches := false) -> String:
-	var lines: Array[String] = []
-	if Profile.target != "":                                     # E4: cel postaci pierwszym wierszem tablicy zadań
-		lines.append(Upgrades.briefing_line(Profile.target))
-	for entry in [[tr("Research"), Scrap.research], [tr("Machining"), Scrap.lathe]]:
-		for id in entry[1]:
-			lines.append(tr("%s: %s — after a successful mission") % [String(entry[0]), tr(String(Parts.get_part(String(id)).get("name", id)))])
-	for id in Scrap.schematics:
-		if not Scrap.lathe.has(id):                               # E2/E3: schemat ręczny albo w kolejce tokarki — etap ze słownika
-			lines.append("%s: %s" % [tr(String(Parts.get_part(String(id)).get("name", id))), Upgrades.stage_line(String(id), Upgrades.stage(String(id)))])
-	for kind in ([] if skip_batches else Scrap.orders):          # prasa pokazuje partie w świecie
-		lines.append(tr("Batch: %s — after a successful mission") % tr(String(Throwables.KINDS[String(kind)]["name"])))
-	for kind in Scrap.deliveries:
-		var station := tr("PYROTECHNICS") if Scrap.supply_station(String(kind)) == "pyro_bench" else tr("RELOADING PRESS")
-		lines.append(tr("Ready: %s · %d rounds — collect at %s") % [tr(String(Throwables.KINDS[String(kind)]["name"])), int(Scrap.deliveries[kind]), station])
-	return "\n".join(lines)
 
 func _slot_label(key: String, slot: String) -> String:
 	return tr(Parts.slot_name(key, slot))
@@ -384,28 +223,11 @@ func _penetration_text(d: RefCounted) -> String:
 		parts.append(tr_n("+%d target", "+%d targets", d.pierce) % d.pierce)          # formy mnogie: translations/plural.csv
 	return " · ".join(parts) if not parts.is_empty() else "—"
 
-## Wiersz z paskiem na papierowej karcie: etykieta, pasek, napis wartości.
-func _paper_bar(label: String, frac: float, value: String, col: Color, cap := -1.0) -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 6)
-	var l := UiTheme.ink(label, 9, UiTheme.INK_MUTED)
-	l.custom_minimum_size.x = 84
-	h.add_child(l)
-	var bar := Widgets.PaperBar.new()
-	bar.custom_minimum_size.x = 90
-	bar.frac = frac
-	bar.cap = cap
-	bar.col = col
-	h.add_child(bar)
-	var v := UiTheme.ink(UiTheme.num_text(value), 9, col, HORIZONTAL_ALIGNMENT_RIGHT)
-	v.custom_minimum_size.x = 100
-	h.add_child(v)
-	ui._d_panel.add_child(h)
-
 ## Część polecana na pierwszy zakup: dopóki drużyna nie ma żadnej, ława pokazuje jedną konkretną rzecz zamiast całego katalogu (WORKSHOP_PLAN.md §6). "" = nic nie polecamy.
 func _first_pick() -> String:
 	return ui.FIRST_PICK if ui._mode == "bench" and Scrap.parts.is_empty() and Scrap.is_unlocked(Weapons.M83) else ""
 
+## Kursor na pierwszej części (nie na elemencie fabrycznym) — po wyborze broni widać od razu, co można kupić.
 func _first_part_opt() -> int:
 	if ui._mode == "bench":
 		if _first_pick() != "" and int(ui.LIST[ui._sel]) == Weapons.M83:
@@ -416,7 +238,7 @@ func _first_part_opt() -> int:
 		return -1
 	var ops := _options(int(ui.LIST[ui._sel]))
 	if ui._mode == "service":                                # stół konserwacji: kursor od razu na tym, co zalecane
-		var adv = ui._service_advice(int(ui.LIST[ui._sel]))
+		var adv = StationKit.service_advice(int(ui.LIST[ui._sel]))
 		for i in ops.size():
 			if not adv.is_empty() and String(ops[i]["id"]) == String(adv["id"]):
 				return i
@@ -437,274 +259,108 @@ func _save_preset() -> void:
 	if String(o["slot"]) != "preset" or build_index(o) >= 0:
 		return
 	Profile.save_preset(String(Weapons.def(w).key), int(o["id"]))
-	ui._success_fx(-6.0)
+	ui._v_fx._success_fx(-6.0)
 	ui._say(tr("Current fit saved as set %d.") % (int(o["id"]) + 1), UiTheme.OK)
 	ui._refresh()
 
-## Krótki opis zestawu: nazwy części (bez fabrycznych), „factory", gdy same fabryczne, „—" dla pustego.
+# ---------------------------------------------------------------- co stoi pod kursorem
+
+## Odświeża kartkę broni `w`: zamówienie ławy albo kartkę konserwacji, szlifierki, pracowni i tokarki.
 func _refresh_detail(w: int) -> void:
-	# ława pokazuje broń na karcie `_workbench`, a karta pozostałych stanowisk jest wtedy schowana: jej wiersze powstawały co krok kursora
-	# dla nikogo (ok. 16 ms na każdą zmianę części)
-	var listed: bool = ui._mode != "bench"
-	ui._service_skin(ui._mode in ["service", "lathe", "lab"])
-	ui._v_service.sync_tabs()
-	ui._action.disabled = false
-	_act_state(ui._action, "", 0)
-	var base: RefCounted = Weapons.base_def(w)
-	var key := String(base.key)
-	var unlocked := Scrap.is_unlocked(w)
-	var ops := _options(w)
-	ui._opt = clampi(ui._opt, -1 if ui._mode == "bench" else 0, maxi(ops.size() - 1, 0))
-	var mine := Profile.fit_code(w)
-	var controller = ui._local_wc()
-	var ammo_type: int = controller.ammo_of(w) if controller != null else 0
-	var cur: RefCounted = Weapons.def_build(w, Weapons.build_of(ammo_type, mine))
-	# podgląd: broń z częścią spod kursora zamontowaną w jej gnieździe (reszta jak teraz)
-	var preview: RefCounted = null
-	var o: Dictionary = ops[ui._opt] if not ops.is_empty() and ui._opt >= 0 else {}
-	if ui._mode == "bench" and not o.is_empty():
-		ui._bench_slot = String(o["slot"])
-	if unlocked and not o.is_empty() and String(o["id"]) != "" and not String(o["slot"]) in ["preset", "service"]:
-		Profile.mark_seen("part:" + String(o["id"]))          # część pod kursorem jest obejrzana — kropka „nowe” gaśnie
-	var pv_code := mine
-	if unlocked and not o.is_empty():
-		var choice := {}
-		for s in Parts.slots_of(key):
-			choice[s] = Profile.fitted(key, String(s))
-		if build_index(o) >= 0:                                # zalecany zestaw: podgląd z częściami, które drużyna ma
-			for bid in Upgrades.build_info(key, build_index(o))["owned"]:
-				choice[String(Parts.get_part(String(bid))["slot"])] = String(bid)
-		elif String(o["slot"]) == "preset":                      # zestaw: cała broń z tym zestawem (części, których drużyna nie ma, zostają jak są)
-			var pset := Profile.preset(key, int(o["id"]))
-			for s in pset:
-				if String(pset[s]) == "" or Scrap.has_part(String(pset[s])):
-					choice[s] = String(pset[s])
-		else:
-			choice[String(o["slot"])] = String(o["id"])
-		pv_code = Parts.encode(key, choice)
-		if pv_code != mine:
-			preview = Weapons.def_build(w, Weapons.build_of(ammo_type, pv_code))
-	# na ławie broń już z częścią spod kursora; ona (albo fabryczny element gniazda) świeci i jest wysunięta
-	var hl_part := unlocked and not o.is_empty() and String(o["slot"]) != "preset" and String(o["slot"]) != "service"
-	var hl_slot := String(o.get("slot", "")) if hl_part else ("barrel" if unlocked and not o.is_empty() and String(o["id"]) == "barrel" else "")
-	(ui._d_stage as GunStage).show_gun(w, Parts.decode(key, pv_code), String(o.get("id", "")) if hl_part else "", hl_slot, not unlocked)
-	(ui._d_stage as GunStage).set_dirt((1.0 - Profile.condition(key) / 100.0) if unlocked and not base.is_melee() else 0.0)   # brud wg stanu broni (W2)
-	ui._d_title.text = String(base.name)
-	var tag := tr(Codex._slot_name(base))
-	if unlocked and not Parts.of(key).is_empty():
-		tag += tr("  ·  UNLOCKED %d / %d") % [Scrap.parts_owned(w), Parts.of(key).size()]
-		tag += tr("  ·  FITTED %d") % Parts.decode(key, mine).size()
-	elif not unlocked:
-		tag += tr("  ·  LOCKED")
-	if unlocked and Profile.kills(key) > 0:
-		tag += tr("  ·  KILLS %d") % Profile.kills(key)                    # historia broni (etap 5b)
-	if unlocked:
-		# wprawa (etap 5a): stopień i punkty do następnego
-		var ml := Profile.mastery_level(key)
-		var mp := Profile.mastery_points(key)
-		if ml < Profile.MASTERY_XP.size() - 1:
-			tag += tr("  ·  MASTERY %s  (%d / %d)") % [["0", "I", "II", "III", "IV", "V"][ml], mp, int(Profile.MASTERY_XP[ml + 1])]
-		else:
-			tag += tr("  ·  MASTERY %s") % ["0", "I", "II", "III", "IV", "V"][ml]
-	if ui._mode == "bench" and Settings.realistic_handling:
-		var lp = ui._local_wc()
-		if lp != null:
-			var km: float = lp.kit_mass()
-			tag += UiTheme.num_text(tr("  ·  KIT %.1f kg  (run noise %+d%%)") % [km, int(round((lp.mass_noise_mult() - 1.0) * 100.0))])   # masa ekwipunku (W5)
-	if cur.uses_ammo() and Ammo.name_of(String(cur.caliber), ammo_type) != "":         # ogniwo LR-7 nie ma nazwy naboju
-		tag += tr("  ·  AMMO %s") % Ammo.name_of(String(cur.caliber), ammo_type)
-	ui._d_tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._d_tag.custom_minimum_size.x = ui.DETAIL_W
-	ui._d_tag.text = tag
-	var queue := _queue_summary()
-	if queue != "":
-		ui._d_tag.text += "\n" + queue
-	# statystyki: broń, jaką masz teraz, i ta sama z częścią spod kursora (złote wartości — zmiany względem bieżącego montażu)
-	# (karta pomocnicza zamiast tabeli ma słupki „teraz → po” — tokarka i pracownia — albo wiersze czynności: konserwacja i szlifierka)
-	var jobs: bool = unlocked and (ui._mode == "service" or (ui._mode == "lathe" and base.is_melee()))
-	var bars: bool = ui._mode in ["lathe", "lab"] and preview != null and not base.is_melee()
-	var table: bool = not listed or not (jobs or bars)
-	var now_rows: Array = _comparison_rows(cur) if table else []
-	var next_rows: Array = _comparison_rows(preview) if table and preview != null else []
-	if next_rows.is_empty():
-		next_rows = now_rows.duplicate(true)
-	if table and controller != null and controller.carries(w):
-		var km: float = controller.kit_mass()
-		var next_mass: float = km + (preview.mass - cur.mass if preview != null else 0.0)
-		now_rows.append([tr("Kit mass"), tr("%.2f kg") % km])
-		next_rows.append([tr("Kit mass"), tr("%.2f kg") % next_mass])
-		var speed: float = clampf(1.0 - Controller.MASS_SPEED * (next_mass - Controller.mass_ref()), Controller.MASS_SPEED_RANGE.x, Controller.MASS_SPEED_RANGE.y) if Settings.realistic_handling else 1.0
-		var noise: float = clampf(1.0 + Controller.MASS_NOISE * (next_mass - Controller.mass_ref()), Controller.MASS_NOISE_RANGE.x, Controller.MASS_NOISE_RANGE.y) if Settings.realistic_handling else 1.0
-		now_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(controller.mass_speed_mult() - 1.0) * 100.0, (controller.mass_noise_mult() - 1.0) * 100.0]])
-		next_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(speed - 1.0) * 100.0, (noise - 1.0) * 100.0]])
-	stat_rows.begin()
-	ui._d_stats.columns = 1 if bars else 4
-	if bars:                                                 # pracownia (LAB_CLARITY_PLAN.md D4) jak tokarka
-		_lathe_bars(_field_changes(key, cur, preview))
-	elif table and listed:
-		# L2 / D4: przy części już zamontowanej tokarka i pracownia pokazują trzy pierwsze wiersze, żeby karta mieściła się bez przewijania;
-		# pełne porównanie zostaje na ławie
-		var most: int = ui._v_lab.LATHE_STATS if ui._mode in ["lathe", "lab"] else now_rows.size()
-		for i in mini(most, now_rows.size()):
-			_stat_row(now_rows[i], next_rows[i] if i < next_rows.size() else now_rows[i], cur, preview)
-	stat_rows.end()
-	panel_rows.begin()
-	if jobs:
-		ui._fill_service_panel(base, cur)
-	elif (ui._mode == "lab" or ui._mode == "lathe") and not o.is_empty() and String(o["slot"]) != "service":
-		ui._fill_lab_chain(key, String(o["slot"]), String(o["id"]))
-	panel_rows.end()
-	# wiersze części tokarki i pracowni (L2): gniazdo stoi w wierszu, stan jednym słowem etapu. Lista innych stanowisk jest schowana.
-	tier_rows.begin()
-	if listed and ui._d_tiers.visible:
-		for i in ops.size():
-			var slot := String(ops[i]["slot"])
-			var id := String(ops[i]["id"])
-			# E2 (UPGRADES_CLARITY_PLAN.md P2): jeden stan na wiersz z `Upgrades` — ten sam napis etapu na ławie, w pracowni, przy tokarce,
-			# w teczce ROZWÓJ i w szafie strzelnicy (dawniej każde stanowisko miało własne słowa: „researched · on the lathe”, „lab”, „known”)
-			var tl := _stage_tail(key, slot, id)
-			_tier_row(i, "%s: %s" % [_slot_label(key, slot), tr(String(Parts.get_part(id)["name"]))], String(tl[0]), tl[1])
-		var more := _lathe_more()
-		if more != "":
-			(tier_rows.take(&"more_" + ui._mode, _new_more) as Label).text = more
-	tier_rows.end()
-	var notes: Array = Codex.WEAPON_TEXT.get(key, ["", ""])
-	var desc := Actions.fmt(tr(String(notes[0])))
-	if unlocked and not o.is_empty() and build_index(o) >= 0:
-		desc = tr("Recommended set: one role word, parts that work together. %s fits what the squad has; the first missing part becomes your target.") % \
-			ui._menu_key("menu_accept", Actions.pad_mode)
-	elif unlocked and not o.is_empty() and String(o["slot"]) == "preset":
-		desc = tr("Your saved sets of parts for this gun (only yours — the squad shares the unlocks, not the build). %s fits the set, %s saves your current fit over it.") % [
-			ui._menu_key("menu_accept", Actions.pad_mode), ui._menu_key("menu_alt", Actions.pad_mode)]
-	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "barrel":
-		desc = tr("Every shot wears the bore, a hot one three times faster — a worn barrel spreads wider.")     # K3: jedno zdanie; liczby stoją w wierszu
-	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "sharpen":
-		desc = tr("Every swing dulls the edge; a dull blade hurts less.")
-	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "springs":
-		desc = tr("Springs tire with every shot; tired ones keep cleaning from restoring the gun fully.")
-	elif unlocked and not o.is_empty() and String(o["slot"]) == "service":
-		desc = tr("No scrap, only time. Every shot fouls the gun — faster when hot or suppressed.")
-	elif unlocked and not o.is_empty() and String(o["id"]) != "":
-		desc = tr(String(Parts.get_part(String(o["id"]))["desc"]))
-	elif unlocked and not o.is_empty():
-		desc = tr("Factory part: no gain, no cost.")
-	ui._d_text.text = desc
-	# przycisk akcji
-	if not unlocked and Scrap.is_later(w):
-		ui._action.text = "Reward for the Leech" if Scrap.is_gated(w) else "Available in a later zone"
-		_act_state(ui._action, "wait", 0)
-	elif not unlocked:
-		ui._action.text = tr("Buy it at the workshop bench") if ui._mode in ["service", "lab", "lathe"] else tr("Buy  ·  %d scrap") % Scrap.price_of(w)
-		_act_state(ui._action, "wait" if ui._mode in ["service", "lab", "lathe"] else "ready", 0 if ui._mode in ["service", "lab", "lathe"] else Scrap.price_of(w))
-	elif o.is_empty():
-		ui._action.text = tr("Nothing to service") if ui._mode == "service" else (tr("Nothing to research — not a special weapon") if ui._mode == "lab" else (tr("Nothing for the lathe") if ui._mode == "lathe" else "No parts for this weapon"))
-		_act_state(ui._action, "wait", 0)
-	elif build_index(o) >= 0:
-		var binfo := Upgrades.build_info(key, build_index(o))
-		var bmiss: Array = binfo["missing"]
-		if bool(binfo["fitted"]) and bmiss.is_empty():
-			ui._action.text = tr("Set %s fitted") % String(binfo["name"])
-			ui._action.disabled = true
-		elif bmiss.is_empty():
-			ui._action.text = tr("Fit set %s") % String(binfo["name"])
-			_act_state(ui._action, "ready", 0)
-		else:
-			ui._action.text = tr("Fit what you have · target: %s") % Upgrades.short_name(String(bmiss[0]))
-			_act_state(ui._action, "ready", 0)
-	elif String(o["slot"]) == "preset":
-		var api := int(o["id"])
-		if Profile.preset(key, api).is_empty():
-			ui._action.text = tr("Save current fit as set %d") % (api + 1)
-		elif Profile.is_preset_fitted(key, api):
-			ui._action.text = tr("Set %d fitted  ·  %s overwrite") % [api + 1, ui._menu_key("menu_alt", Actions.pad_mode)]
-		else:
-			ui._action.text = tr("Fit set %d  ·  %s overwrite") % [api + 1, ui._menu_key("menu_alt", Actions.pad_mode)]
-	elif String(o["slot"]) == "service" and String(o["id"]) == "sharpen":
-		var stime := Profile.sharpen_time(key)
-		if ui._clean_w == w:
-			ui._action.text = tr("Sharpening…  %d%%  (again to stop)") % int(100.0 * ui._clean_t / maxf(0.01, ui._clean_total))
-			_act_state(ui._action, "busy", 0)
-		else:
-			ui._action.text = tr("Sharpen  ·  %d s") % ceili(stime) if stime > 0.0 else tr("Already sharp")
-			_act_state(ui._action, "wait" if stime <= 0.0 else "ready", 0)
-	elif String(o["slot"]) == "service" and String(o["id"]) in Profile.WEAR_PARTS:
-		# skutek wymiany w liczbach (lufa: rozrzut, sprężyny: granica czyszczenia); poniżej progu przycisk wygaszony z progiem
-		var sid2 := String(o["id"])
-		var pw2 := Profile.part_wear(key, sid2)
-		if not Profile.service_due(key, sid2):
-			ui._action.text = tr("Like new") if pw2 < 0.5 else tr("Still serviceable  ·  replace from %d%% wear") % int(Profile.SERVICE_DUE)
-			_act_state(ui._action, "wait", 0)
-			ui._action.disabled = true
-		else:
-			# K3: skutek stoi w wierszu czynności — przycisk mówi, co zrobi i ile kosztuje; przy braku złomu ile brakuje (pasek: `present`)
-			var cost2 := int(Scrap.SERVICE_COST[sid2])
-			if Scrap.enabled() and Scrap.bank < cost2:
-				ui._action.text = (tr("Replace barrel  ·  %d scrap  ·  %d missing") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap  ·  %d missing")) % [cost2, cost2 - Scrap.bank]
-			else:
-				ui._action.text = (tr("Replace barrel  ·  %d scrap") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap")) % cost2
-			_act_state(ui._action, "ready", cost2)
-	elif String(o["slot"]) == "service":
-		var ctime := Profile.clean_time(key)
-		if ui._clean_w == w:
-			ui._action.text = tr("Cleaning…  %d%%  (again to stop)") % int(100.0 * ui._clean_t / maxf(0.01, ui._clean_total))
-			_act_state(ui._action, "busy", 0)
-		else:
-			ui._action.text = tr("Clean  ·  %d s") % ceili(ctime) if ctime > 0.0 else tr("Already clean")
-			_act_state(ui._action, "wait" if ctime <= 0.0 else "ready", 0)
-	else:
-		var id2 := String(o["id"])
-		if ui._mode == "lathe":
-			if Scrap.has_part(id2):
-				ui._action.text = tr("Made  ·  fit it at the bench")
-				_act_state(ui._action, "wait", 0)
-			elif Scrap.lathe.has(id2):
-				ui._action.text = tr("On the lathe  ·  ready after the mission")
-				_act_state(ui._action, "wait", 0)                  # L2: mówi to pieczątka PRZYJĘTO i wiersz części — bez przycisku
-			elif Scrap.chain_has(id2) or Scrap.research.has(id2):
-				var qs := Upgrades.state(id2)                        # E3: zlecenie łączone w toku — tokarka weźmie schemat sama
-				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(int(qs["stage"])), String(qs["next"])]
-				_act_state(ui._action, "wait", 0)
-			elif not Scrap.schematics.has(id2):
-				ui._action.text = tr("No schematic  ·  order it at the lab")
-				_act_state(ui._action, "wait", 0)
-			elif Scrap.lathe.size() >= Scrap.LATHE_SLOTS:
-				ui._action.text = tr("Queue for the lathe  ·  %d scrap") % Scrap.machine_price(id2)      # E3: pełna tokarka — kolejka opłacona z góry
-				_act_state(ui._action, "ready", Scrap.machine_price(id2))
-			else:
-				ui._action.text = tr("Machine  ·  %d scrap  ·  ready after the mission") % Scrap.machine_price(id2)
-				_act_state(ui._action, "ready", Scrap.machine_price(id2))
-		elif ui._mode == "lab":
-			# E3 (UPGRADES_CLARITY_PLAN.md P3, D3): jedno zlecenie całości — badanie i toczenie płacone raz, część po dwóch misjach; poza
-			# etapem DO ZLECENIA przycisk mówi etap i następny krok ze słownika (P1: bez przycisku, mówi to wiersz części i taca w świecie)
-			var ls := Upgrades.state(id2)
-			var lst := int(ls["stage"])
-			if lst == Upgrades.Stage.ORDER and Scrap.research.size() >= Scrap.LAB_SLOTS:
-				ui._action.text = tr_n("The lab is busy  ·  %d project per mission", "The lab is busy  ·  %d projects per mission", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS
-				_act_state(ui._action, "busy", 0)
-			elif lst == Upgrades.Stage.ORDER:
-				ui._action.text = tr("Order the part  ·  %s") % Upgrades.cost_text(Upgrades.total_cost(id2))
-				_act_state(ui._action, "ready", int(ls["scrap"]))
-			else:
-				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(lst), String(ls["next"])]
-				_act_state(ui._action, "wait", 0)
-		elif id2 != "" and not Scrap.has_part(id2) and Scrap.is_lab_part(id2) and not Scrap.found.has(id2):
-			ui._action.text = tr("Research it at the lab")
-			_act_state(ui._action, "wait", 0)
-		elif id2 != "" and not Scrap.has_part(id2):
-			ui._action.text = tr("Buy part  ·  %d scrap") % Scrap.part_cost(id2)
-			_act_state(ui._action, "ready", Scrap.part_cost(id2))
-		elif Profile.fitted(key, String(o["slot"])) == id2:
-			ui._action.text = "Fitted"
-			_act_state(ui._action, "wait", 0)
-		else:
-			ui._action.text = "Fit to my gun" if id2 != "" else "Fit the factory part"
-	ui._action.modulate.a = 1.0                          # _present_bench chowa przycisk przy zamontowanej części (C2)
-	_scrap_progress(ui._action, -1.0)                    # i pokazuje postęp złomu przy brakującym (C3)
-	ui._v_service.present(w)                             # konserwacja: sprawna broń — pieczątka bez przycisku (SERVICE_CLARITY_PLAN.md K2)
+	var p := _pick(w)
+	Widgets.clear_action(ui._action)
 	if ui._mode == "bench":
-		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
-	ui._dress_lab_lathe(w, o)
-	ui._card.reset_size()
+		_present_bench(p)
+	else:
+		_present_sheet(p)
+
+## Broń i opcja pod kursorem razem z podglądem: ta sama broń po zatwierdzeniu opcji. Obejrzana część traci kropkę „nowe”.
+func _pick(w: int) -> GunPick:
+	var p := GunPick.new()
+	p.w = w
+	p.key = String(Weapons.def(w).key)
+	p.unlocked = Scrap.is_unlocked(w)
+	p.wc = ui._local_wc()
+	p.ops = _options(w)
+	ui._opt = clampi(ui._opt, -1 if ui._mode == "bench" else 0, maxi(p.ops.size() - 1, 0))
+	if ui._opt >= 0 and ui._opt < p.ops.size():
+		var o: Dictionary = p.ops[ui._opt]
+		p.slot = String(o["slot"])
+		p.id = String(o["id"])
+		p.build = build_index(o)
+	var now := _fit_now(p.key)
+	p.cur = _built_with(w, p.key, now)
+	if not p.unlocked or p.slot == "":
+		return p
+	if p.is_part():
+		Profile.mark_seen("part:" + p.id)
+	var after := _built_with(w, p.key, _fit_after(p, now))
+	if after != p.cur:                                       # ta sama definicja — opcja nic nie zmienia
+		p.preview = after
+	return p
+
+## Obecny montaż broni `key`: gniazdo → część ("" — fabryczna).
+func _fit_now(key: String) -> Dictionary:
+	var out := {}
+	for s in Parts.slots_of(key):
+		out[s] = Profile.fitted(key, String(s))
+	return out
+
+## Montaż `now` po zatwierdzeniu opcji: zalecany zestaw z częściami, które drużyna ma; zestaw gracza (część, której drużyna nie ma, zostaje,
+## jaka jest); jedna część w swoim gnieździe. Czynność konserwacji nie zmienia montażu.
+func _fit_after(p: GunPick, now: Dictionary) -> Dictionary:
+	var out := now.duplicate()
+	if p.build >= 0:
+		for id in Upgrades.build_info(p.key, p.build)["owned"]:
+			out[String(Parts.get_part(String(id))["slot"])] = String(id)
+	elif p.slot == "preset":
+		var saved := Profile.preset(p.key, int(p.id))
+		for s in saved:
+			if String(saved[s]) == "" or Scrap.has_part(String(saved[s])):
+				out[s] = String(saved[s])
+	elif p.slot != "service":
+		out[p.slot] = p.id
+	return out
+
+## Opis pod kartką: co daje opcja spod kursora, a bez niej — broń słowami kodeksu.
+func _describe(p: GunPick) -> String:
+	if not p.unlocked or p.slot == "":
+		return Actions.fmt(tr(String((Codex.WEAPON_TEXT.get(p.key, [""]) as Array)[0])))
+	if p.build >= 0:
+		return tr("Recommended set: one role word, parts that work together. %s fits what the squad has; the first missing part becomes your target.") % \
+			ui._menu_key("menu_accept", Actions.pad_mode)
+	if p.slot == "preset":
+		return tr("Your saved sets of parts for this gun (only yours — the squad shares the unlocks, not the build). %s fits the set, %s saves your current fit over it.") % [
+			ui._menu_key("menu_accept", Actions.pad_mode), ui._menu_key("menu_alt", Actions.pad_mode)]
+	match p.id:                                              # czynności konserwacji i szlifierki (K3): jedno zdanie, liczby stoją w wierszu
+		"clean":
+			return tr("No scrap, only time. Every shot fouls the gun — faster when hot or suppressed.")
+		"barrel":
+			return tr("Every shot wears the bore, a hot one three times faster — a worn barrel spreads wider.")
+		"springs":
+			return tr("Springs tire with every shot; tired ones keep cleaning from restoring the gun fully.")
+		"sharpen":
+			return tr("Every swing dulls the edge; a dull blade hurts less.")
+	return tr(String(Parts.get_part(p.id)["desc"])) if p.id != "" else tr("Factory part: no gain, no cost.")
+
+## Kartka konserwacji, szlifierki, pracowni i tokarki (`_build_detail`): wiersze, przycisk i pieczątkę daje widok stanowiska, nazwa i opis są
+## wspólne. Konserwacja ma nazwę w wierszu ze stanem broni (service_view.gd `_name_row`).
+func _present_sheet(p: GunPick) -> void:
+	var jobs: bool = ui._mode == "service" or (ui._mode == "lathe" and ui._grind)
+	ui._v_service.sync_tabs()
+	ui._d_title.text = String(p.cur.name)
+	ui._d_title.visible = ui._mode != "service"
+	ui._d_tiers.visible = not jobs
+	for rows: RowPool in [tier_rows, panel_rows, stat_rows]:
+		rows.begin()
+	if jobs:
+		ui._v_service.fill_card(p)
+	else:
+		ui._v_lab.fill_card(p)
+	for rows: RowPool in [tier_rows, panel_rows, stat_rows]:
+		rows.end()
+	ui._d_text.text = _describe(p)
+	ui._v_lab.dress(p)
 
 func _bench_slots() -> Array:
 	var slots: Array = Parts.slots_of(String(Weapons.def(int(ui.LIST[ui._sel])).key)).duplicate()
@@ -721,7 +377,7 @@ func _pick_slot(slot: String) -> void:
 	var fitted := Profile.fitted(key, slot)
 	for i in ops.size():
 		if String(ops[i]["slot"]) == slot and (slot == "preset" or String(ops[i]["id"]) == fitted):
-			ui._pick_opt(i)
+			_pick_opt(i)
 			return
 
 func _move_slot(direction: int) -> void:
@@ -731,7 +387,7 @@ func _move_slot(direction: int) -> void:
 	_pick_slot(String(slots[posmod(slots.find(ui._bench_slot) + direction, slots.size())]))
 
 func _save_current_preset() -> void:
-	if not ui._pending_part.is_empty() or ui._buying >= 0:
+	if _waiting():
 		return
 	if ui._bench_slot != "preset":
 		_pick_slot("preset")
@@ -739,13 +395,10 @@ func _save_current_preset() -> void:
 		return
 	_save_preset()
 
-## Zatwierdzony montaż na ławie: broń palna — w świecie, w broni w imadle (SERVICE_WORK_PLAN.md E5, workshop_ui.gd `_start_mount`); broń
-## biała i „Reduce effects” — animacja wg gniazda w podglądzie (I4). Dźwięk przedmiotu gra animacja; bez niej (inna strona) — od razu.
-## Napis „Zamontowano” i pieczątka czekają do końca montażu (każdy klawisz go kończy).
+## Zatwierdzony montaż na ławie: w świecie, w broni w imadle (SERVICE_WORK_PLAN.md E5, workshop_ui.gd `_start_mount`) — dźwięk gra animacja,
+## a napis „Zamontowano” i pieczątka czekają do końca montażu (każdy klawisz go kończy).
 func _present_committed(w: int, before: int) -> void:
-	var key := String(Weapons.def(w).key)
 	var after := Profile.fit_code(w)
-	var stage: GunStage = ui._workbench.stage
 	if before != after and ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w and ui.world_mount_ok(w):
 		ui._opt = -1
 		ui._refresh()
@@ -760,159 +413,235 @@ func _present_committed(w: int, before: int) -> void:
 	if before != after and ui._mode == "bench" and ui._page == 0:
 		ui._workbench.stamp_fitted()
 
-func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Array, next_rows: Array, ops: Array, selected: Dictionary) -> void:
-	var key := String(cur.key)
-	if ui._mount_w < 0 and ui._page == 0:                    # E5 / B1: broń wybrana na karcie stoi w imadle (także biała i niekupiona)
-		ui._set_act(CleanJob.gun_act(w))
-	var unlocked := Scrap.is_unlocked(w)
-	var slots: Array = []
-	for slot in _bench_slots():
-		var fitted := Profile.fitted(key, String(slot))
-		var name := tr("Sets") if slot == "preset" else _slot_label(key, String(slot))
-		var short_name: String = name if Parts.SLOT_LABELS.has("%s:%s" % [key, slot]) or slot == "feed" else {"stock": tr("Grip") if cur.is_melee() else tr("Stock"), "optic": tr("Sight"), "preset": tr("Sets")}.get(slot, name)
-		# C4: kafel gniazda — ile części kupionych (fabryczna się liczy) na ile wszystkich, kropka „nowe” przy nieoglądanej części
-		var in_slot: Array = Parts.in_slot(key, String(slot)) if slot != "preset" else []
-		var owned := 1 + in_slot.filter(func(pp: Dictionary) -> bool: return Scrap.has_part(String(pp["id"]))).size()
-		slots.append({"id": slot, "name": name, "short": short_name,
-			"fitted": tr("Factory") if fitted == "" else tr(String(Parts.get_part(fitted)["name"])),
-			"owned": owned if slot != "preset" else 0, "total": in_slot.size() + 1 if slot != "preset" else 0,
-			"new": in_slot.any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"]))),
-			"nodes": _slot_nodes(key, String(slot)) if slot != "preset" else []})
+# ---------------------------------------------------------------- zamówienie ławy
+
+## Zamówienie ławy ARMS: bronie, gniazda, opcje wybranego gniazda, porównanie i opis dla gunsmith_panel.gd.
+func _present_bench(p: GunPick) -> void:
+	if p.slot != "":
+		ui._bench_slot = p.slot
+	if ui._mount_w < 0:                                      # E5 / B1: broń wybrana na karcie stoi w imadle (także biała i niekupiona)
+		ui._set_act(CleanJob.gun_act(p.w))
+	var slots := _slot_tiles(p)
 	if ui._bench_slot == "" and not slots.is_empty():
 		ui._bench_slot = String(slots[0]["id"])
-	var records: Array = []
-	for i in ops.size():
-		var op: Dictionary = ops[i]
-		if String(op["slot"]) != ui._bench_slot:
-			continue
-		var id := String(op["id"])
-		var name := tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id)))
-		var fitted := Profile.fitted(key, String(op["slot"])) == id
-		var status := String(_stage_tail(key, String(op["slot"]), id)[0]) if String(op["slot"]) != "preset" else ""
-		if build_index(op) >= 0:
-			var bif := Upgrades.build_info(key, build_index(op))
-			name = tr("Recommended · %s") % String(bif["name"])
-			fitted = bool(bif["fitted"]) and bool(bif["complete"])
-			status = String(_build_row(key, build_index(op))[1])
-		elif String(op["slot"]) == "preset":
-			name = tr("Set %d") % (int(id) + 1)
-			fitted = Profile.is_preset_fitted(key, int(id))
-			status = tr("empty") if Profile.preset(key, int(id)).is_empty() else (tr("fitted") if fitted else tr("saved"))
-		if id != "" and id == _first_pick():
-			status = tr("RECOMMENDED · %d") % Scrap.part_cost(id)           # krótko: karta części jest wąska, pełna cena stoi na przycisku
-		var delta := _part_delta(w, cur, String(op["slot"]), id) if String(op["slot"]) != "preset" and not fitted else []
-		var tr_info := _part_traits(w, key, String(op["slot"]), id) if String(op["slot"]) != "preset" else {"traits": [], "role": ""}
-		records.append({"index": i, "name": name, "status": status, "fitted": fitted, "role": tr_info["role"], "traits": tr_info["traits"],
-			"new": id != "" and String(op["slot"]) != "preset" and Profile.is_new("part:" + id), "delta": delta})
-	var weapons: Array = []
-	var wc = ui._local_wc()
-	for i in ui.LIST.size():
-		var wid := int(ui.LIST[i])
-		var definition: RefCounted = Weapons.base_def(wid)
-		var carried: bool = wc != null and wc.carries(wid)
-		var status := tr("Carried") if carried else (tr("Unlocked") if Scrap.is_unlocked(wid) else (tr("Boss reward") if Scrap.is_gated(wid) else (tr("Later zone") if Scrap.is_later(wid) else tr("%d scrap") % Scrap.price_of(wid))))
-		var fresh := Parts.of(String(definition.key)).any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"])))
-		weapons.append({"index": i, "name": String(definition.name), "row": int(definition.gun_row), "color": definition.tracer_color,
-			"status": status, "carried": carried, "selected": i == ui._sel, "new": fresh})
-	var rows: Array = []
-	for i in now_rows.size():
-		var next_text: String = next_rows[i][1] if i < next_rows.size() else now_rows[i][1]
-		rows.append([now_rows[i][0], now_rows[i][1], next_text,
-			_change_kind(String(now_rows[i][0]), cur, preview) if preview != null and next_text != String(now_rows[i][1]) else 0])
-	var part_name := ""
-	var id := String(selected.get("id", ""))
-	if not selected.is_empty():
-		if build_index(selected) >= 0:
-			part_name = tr("Recommended · %s") % Upgrades.build_name(key, build_index(selected))
-		else:
-			part_name = tr("Set %d") % (int(id) + 1) if String(selected["slot"]) == "preset" else (tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id))))
-	var pending = not ui._pending_part.is_empty() or ui._buying >= 0
-	ui._action.disabled = pending or (unlocked and selected.is_empty()) or (not unlocked and (Scrap.is_later(w) or Scrap.bank < Scrap.price_of(w)))
-	if pending:
-		ui._action.text = tr("Waiting for confirmation…")
-		_act_state(ui._action, "busy", 0)
-	elif unlocked and selected.is_empty():
-		ui._action.text = tr("Inspecting · choose a slot or a part")
-	elif unlocked and String(selected.get("slot", "")) != "preset":
-		if id != "" and not Scrap.has_part(id):
-			if Scrap.found.has(id) or Scrap.is_lab_part(id):
-				var ps := Upgrades.state(id)                           # E2: następny krok ze słownika etapów („Zleć w pracowni · 2 próbki …”)
-				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(int(ps["stage"])), String(ps["next"])]
-				ui._action.disabled = true
-			else:
-				var cost := Scrap.part_cost(id)
-				ui._action.text = tr("Unlock & fit · %d scrap") % cost
-				_act_state(ui._action, "ready", cost)
-				ui._action.disabled = Scrap.bank < cost
-				if ui._action.disabled and Scrap.enabled():               # C3: cel zamiast martwego przycisku — ile brakuje i pasek postępu
-					ui._action.text = tr("Unlock & fit · %d scrap · %d missing") % [cost, cost - Scrap.bank]
-					_scrap_progress(ui._action, float(Scrap.bank) / float(maxi(cost, 1)))
-		else:
-			ui._action.disabled = Profile.fitted(key, String(selected["slot"])) == id
-			# C2: przy zamontowanej części bez przycisku „Zamontowana” (mówi to pieczątka w zamówieniu); miejsce zostaje — karta nie skacze
-			if ui._action.disabled:
-				ui._action.modulate.a = 0.0
-	elif unlocked and build_index(selected) >= 0:                     # E6: zalecany zestaw cały na broni — nic do zrobienia
-		var sel_info := Upgrades.build_info(key, build_index(selected))
-		ui._action.disabled = bool(sel_info["fitted"]) and bool(sel_info["complete"])
+	_bench_action(p)
+	var melee := p.cur.is_melee()
 	# BENCH_CLARITY_PLAN.md C2: wprawa i zabójstwa stoją na karcie raz (kółka i kreski z podpisem) — meta to stan i nabój
-	var meta := tr("Condition %d%%") % int(Profile.condition(key)) if not cur.is_melee() else tr("Edge %d%%") % int(Profile.edge_of(key))
-	var kills := Profile.kills(key)
-	var ammo_name := Ammo.name_of(String(cur.caliber), wc.ammo_of(w) if wc != null else 0) if cur.uses_ammo() else ""
+	var meta := tr("Edge %d%%") % int(Profile.edge_of(p.key)) if melee else tr("Condition %d%%") % int(Profile.condition(p.key))
+	var ammo_name := Ammo.name_of(String(p.cur.caliber), p.wc.ammo_of(p.w) if p.wc != null else 0) if p.cur.uses_ammo() else ""
 	if ammo_name != "":
 		meta += " · " + tr(ammo_name)
-	var description = ui._d_text.text
-	var description_full := String(description)
-	var part_slot := String(selected.get("slot", ""))
-	if id != "" and part_slot != "preset" and part_slot != "service":
-		description = _lead(description)                                  # C3: jedno zdanie z opisu części (pełny w podpowiedzi)
-		# D11 (UPGRADES_CLARITY_PLAN.md E2): klasa wymiany nad zdaniem, drobne minusy (masa, dobycie) zwinięte w jednym wierszu
-		var minor := Upgrades.trivial_text(Upgrades.part_changes(id))
-		description = Upgrades.trade_label(Upgrades.trade_class(id)) + (("  ·  " + tr("minor: %s") % minor) if minor != "" else "") + "
-" + description
-	if id != "" and part_slot != "preset" and not GunStage.GunModel.has_model(id):
-		description += "\n" + tr("Internal modification · compare its effects on the card.")
 	# C3: słupki „teraz / po zamianie” (podgląd części) albo „fabryczna / twoja broń” (bez podglądu, broń z częściami)
 	var bars: Array = []
 	var legend: Array = []
-	if preview != null:
-		bars = Upgrades.without_trivial(_field_changes(key, cur, preview))      # D11: drobne minusy w wierszu „drobne” nad opisem
+	if p.preview != null:
+		bars = Upgrades.without_trivial(Upgrades.changes(p.key, p.cur, p.preview))      # D11: drobne minusy w wierszu „drobne” nad opisem
 		legend = [tr("now"), tr("after the swap")]
-	elif unlocked and Profile.fit_code(w) != 0:
-		bars = _field_changes(key, _built_with(w, key, {}), cur)
+	elif p.unlocked and Profile.fit_code(p.w) != 0:
+		bars = Upgrades.changes(p.key, _built_with(p.w, p.key, {}), p.cur)
 		legend = [tr("factory gun"), tr("your gun")]
-	# C5: zmiany przymierzanej części przy etykiecie gniazda nad bronią — panel pokazuje je tylko bez karteczki B2 na filcu (`felt_tag`)
-	var chips: Array = _part_delta(w, cur, part_slot, id) if preview != null and id != "" and part_slot != "preset" and part_slot != "service" else []
-	var buy_note: bool = unlocked and id != "" and part_slot != "preset" and part_slot != "service" and not Scrap.has_part(id) \
-		and not Scrap.found.has(id) and not Scrap.is_lab_part(id)
-	# metryka broni (E5, ST-01): numer, zabójstwa, wprawa i hałas magazynka od ciszy (§5a; cień = obecny montaż przy podglądzie)
-	var mp := Profile.mastery_points(key)
-	var ml := Profile.mastery_level(key)
-	var noise_now := StationNoise.mag_level(cur) if cur.uses_ammo() else -1.0
-	var noise_new := StationNoise.mag_level(preview) if preview != null and cur.uses_ammo() else -1.0
-	ui._workbench.present({"name": String(cur.name), "meta": meta, "role": _fit_role(w, key, cur) if unlocked else "", "tag": ui._d_tag.text, "preview": preview != null,
-		"serial": "86-%04d" % (absi(hash(key)) % 10000), "kills": kills, "mastery": ml, "mastery_points": mp,
-		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
-		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
-		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee(),
-		"description_full": description_full, "bars": bars, "legend": legend, "buy_note": buy_note, "chips": chips})
+	var full := _describe(p)
+	var level := Profile.mastery_level(p.key)
+	ui._workbench.present({
+		"name": String(p.cur.name), "meta": meta, "role": _fit_role(p) if p.unlocked else "", "ammo": ammo_name, "melee": melee, "unlocked": p.unlocked,
+		"weapons": _weapon_tiles(p), "slots": slots, "slot": ui._bench_slot, "options": _option_records(p), "option": ui._opt,
+		"part_name": _pick_name(p), "description": _bench_note(p, full), "description_full": full,
+		"preview": p.preview != null, "rows": _compare_table(p), "bars": bars, "legend": legend,
+		# C5: zmiany przymierzanej części przy etykiecie gniazda nad bronią — panel pokazuje je tylko bez karteczki B2 na filcu (`felt_tag`)
+		"chips": _part_delta(p, p.slot, p.id) if p.preview != null and p.is_part() else [],
+		"buy_note": p.unlocked and p.is_part() and not Scrap.has_part(p.id) and not Scrap.found.has(p.id) and not Scrap.is_lab_part(p.id),
+		"pending": _waiting(),
+		# metryka broni (E5, ST-01): numer, zabójstwa, wprawa i hałas magazynka od ciszy (§5a; cień = obecny montaż przy podglądzie)
+		"serial": "86-%04d" % (absi(hash(p.key)) % 10000), "kills": Profile.kills(p.key), "mastery": level, "mastery_points": Profile.mastery_points(p.key),
+		"mastery_next": int(Profile.MASTERY_XP[mini(level + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * level * 100.0),
+		"noise": [StationNoise.mag_level(p.cur) if p.cur.uses_ammo() else -1.0,
+			StationNoise.mag_level(p.preview) if p.preview != null and p.cur.uses_ammo() else -1.0]})
 
-## Pola porównania części, ich zmiany i zapis różnicy — od E0 planu ulepszeń w upgrades.gd (jeden słownik dla ławy, teczki i szafy strzelnicy).
-const DELTA_FIELDS := Upgrades.DELTA_FIELDS
+## Zakup części albo broni czeka na odpowiedź serwera.
+func _waiting() -> bool:
+	return not ui._pending_part.is_empty() or ui._buying >= 0
 
-## Zmiany między definicjami `before` i `after` na polach części broni `key` (Upgrades.changes).
-func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array:
-	return Upgrades.changes(key, before, after)
+## Przycisk ławy: kupno broni, montaż i kupno części, zestawy. Wyłączony mówi, czego brakuje.
+func _bench_action(p: GunPick) -> void:
+	var b := ui._action
+	if _waiting():
+		b.text = tr("Waiting for confirmation…")
+		b.disabled = true
+	elif not p.unlocked and Scrap.is_later(p.w):
+		b.text = "Reward for the Leech" if Scrap.is_gated(p.w) else "Available in a later zone"
+		b.disabled = true
+	elif not p.unlocked:
+		var price := Scrap.price_of(p.w)
+		b.text = tr("Buy  ·  %d scrap") % price
+		b.disabled = Scrap.bank < price
+		Widgets.act_state(b, "ready", price)
+	elif p.slot == "":
+		b.text = tr("Inspecting · choose a slot or a part")
+		b.disabled = true
+	elif p.build >= 0:
+		var info := Upgrades.build_info(p.key, p.build)
+		var missing: Array = info["missing"]
+		if not missing.is_empty():
+			b.text = tr("Fit what you have · target: %s") % Upgrades.short_name(String(missing[0]))
+		else:
+			b.disabled = bool(info["fitted"])                # E6: zalecany zestaw cały na broni — nic do zrobienia
+			b.text = (tr("Set %s fitted") if b.disabled else tr("Fit set %s")) % String(info["name"])
+	elif p.slot == "preset":
+		var i := int(p.id)
+		if Profile.preset(p.key, i).is_empty():
+			b.text = tr("Save current fit as set %d") % (i + 1)
+		else:
+			b.text = (tr("Set %d fitted  ·  %s overwrite") if Profile.is_preset_fitted(p.key, i) else tr("Fit set %d  ·  %s overwrite")) % [i + 1,
+				ui._menu_key("menu_alt", Actions.pad_mode)]
+	elif p.id != "" and not Scrap.has_part(p.id):
+		_buy_action(p.id)
+	elif Profile.fitted(p.key, p.slot) == p.id:
+		Widgets.no_action(b)                                 # C2: zamontowaną część mówi pieczątka w zamówieniu
+	else:
+		b.text = "Fit to my gun" if p.id != "" else "Fit the factory part"
 
-## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` broni `w` (karteczka przy części na filcu): do dwóch wierszy
-## [parametr, różnica, ocena −1 / 0 / 1] — największy zysk i największy koszt względem obecnego montażu; [] — bez zmian w liczbach.
-func _part_delta(w: int, cur: RefCounted, slot: String, id: String) -> Array:
-	var key := String(cur.key)
-	var choice := {}
-	for s in Parts.slots_of(key):
-		choice[s] = Profile.fitted(key, String(s))
+## Część, której drużyna nie ma: cena albo brakująca kwota z paskiem postępu (C3); znaleziona i ta z pracowni — następny krok ze słownika
+## etapów (E2), np. „Do zlecenia · Zleć w pracowni · 2 próbki …”.
+func _buy_action(id: String) -> void:
+	var b := ui._action
+	if Scrap.found.has(id) or Scrap.is_lab_part(id):
+		b.text = Upgrades.stage_line(id, Upgrades.stage(id))
+		b.disabled = true
+		return
+	var cost := Scrap.part_cost(id)
+	b.disabled = Scrap.bank < cost
+	b.text = tr("Unlock & fit · %d scrap · %d missing") % [cost, cost - Scrap.bank] if b.disabled and Scrap.enabled() else tr("Unlock & fit · %d scrap") % cost
+	Widgets.act_ready(b, cost)
+
+## Kafle gniazd (C4): zamontowana część, węzły opcji i kropka „nowe” przy nieoglądanej części; na końcu zestawy.
+func _slot_tiles(p: GunPick) -> Array:
+	var out: Array = []
+	for s in _bench_slots():
+		var slot := String(s)
+		if slot == "preset":
+			out.append({"id": slot, "name": tr("Sets"), "short": tr("Sets"), "fitted": tr("Factory"), "new": false, "nodes": []})
+			continue
+		var name := _slot_label(p.key, slot)
+		var short := name
+		if not Parts.SLOT_LABELS.has("%s:%s" % [p.key, slot]):
+			short = {"stock": tr("Grip") if p.cur.is_melee() else tr("Stock"), "optic": tr("Sight")}.get(slot, name)
+		var fitted := Profile.fitted(p.key, slot)
+		out.append({"id": slot, "name": name, "short": short, "fitted": tr("Factory") if fitted == "" else Upgrades.part_name(fitted),
+			"new": _has_new(Parts.in_slot(p.key, slot)), "nodes": _slot_nodes(p.key, slot)})
+	return out
+
+func _has_new(parts: Array) -> bool:
+	return parts.any(func(part: Dictionary) -> bool: return Profile.is_new("part:" + String(part["id"])))
+
+## Opcje wybranego gniazda: nazwa, etap, rola i cechy części albo stan zestawu.
+func _option_records(p: GunPick) -> Array:
+	var out: Array = []
+	for i in p.ops.size():
+		var o: Dictionary = p.ops[i]
+		if String(o["slot"]) == ui._bench_slot:
+			var rec := _set_record(p.key, o) if ui._bench_slot == "preset" else _part_record(p, String(o["id"]))
+			rec["index"] = i
+			out.append(rec)
+	return out
+
+func _set_record(key: String, o: Dictionary) -> Dictionary:
+	var out := {"role": "", "traits": [], "new": false, "delta": []}
+	var build := build_index(o)
+	if build >= 0:
+		var info := Upgrades.build_info(key, build)
+		out["name"] = tr("Recommended · %s") % String(info["name"])
+		out["fitted"] = bool(info["fitted"]) and bool(info["complete"])
+		out["status"] = _build_status(info)
+		return out
+	var i := int(o["id"])
+	out["name"] = tr("Set %d") % (i + 1)
+	out["fitted"] = Profile.is_preset_fitted(key, i)
+	out["status"] = tr("empty") if Profile.preset(key, i).is_empty() else (tr("fitted") if out["fitted"] else tr("saved"))
+	return out
+
+## Stan zalecanego zestawu: zamontowany, komplet albo „2/3” i koszt brakujących części.
+func _build_status(info: Dictionary) -> String:
+	if bool(info["fitted"]):
+		return tr("fitted")
+	if bool(info["complete"]):
+		return tr("complete")
+	return "%d/%d  ·  %s" % [(info["owned"] as Array).size(), (info["ids"] as Array).size(), Upgrades.cost_text(info)]
+
+func _part_record(p: GunPick, id: String) -> Dictionary:
+	var slot := ui._bench_slot
+	var fitted := Profile.fitted(p.key, slot) == id
+	var status := Upgrades.tag(id) if id != "" else (Upgrades.stage_word(Upgrades.Stage.FITTED) if fitted else "")      # E2: ten sam napis etapu wszędzie
+	if id != "" and id == _first_pick():
+		status = tr("RECOMMENDED · %d") % Scrap.part_cost(id)           # krótko: karta części jest wąska, pełna cena stoi na przycisku
+	var out := _part_traits(p, slot, id)
+	out.merge({"name": tr("Factory") if id == "" else Upgrades.part_name(id), "status": status, "fitted": fitted,
+		"new": id != "" and Profile.is_new("part:" + id), "delta": [] if fitted else _part_delta(p, slot, id)})
+	return out
+
+## Lista broni: dostęp jednym słowem albo cena i kropka „nowe” przy broni z nieoglądaną częścią.
+func _weapon_tiles(p: GunPick) -> Array:
+	var out: Array = []
+	for i in ui.LIST.size():
+		var w := int(ui.LIST[i])
+		var d := Weapons.def(w)
+		var carried: bool = p.wc != null and p.wc.carries(w)
+		var status := tr("%d scrap") % Scrap.price_of(w)
+		if carried:
+			status = tr("Carried")
+		elif Scrap.is_unlocked(w):
+			status = tr("Unlocked")
+		elif Scrap.is_later(w):
+			status = tr("Boss reward") if Scrap.is_gated(w) else tr("Later zone")
+		out.append({"index": i, "name": String(d.name), "row": int(d.gun_row), "color": d.tracer_color, "status": status, "carried": carried,
+			"selected": i == ui._sel, "new": _has_new(Parts.of(String(d.key)))})
+	return out
+
+## Pełne porównanie [V]: [parametr, teraz, po zatwierdzeniu, ocena −1 / 0 / 1].
+func _compare_table(p: GunPick) -> Array:
+	var now := _comparison_rows(p.cur) + _kit_rows(p, p.cur)
+	var next := _comparison_rows(p.preview) + _kit_rows(p, p.preview) if p.preview != null else now
+	var out: Array = []
+	for i in now.size():
+		var label := String(now[i][0])
+		var text := String(next[i][1] if i < next.size() else now[i][1])
+		out.append([label, now[i][1], text, _change_kind(label, p.cur, p.preview) if text != String(now[i][1]) else 0])
+	return out
+
+## Masa ekwipunku z bronią `d` w miejscu obecnej oraz bieg i hałas przy tej masie; nic, gdy gracz tej broni nie niesie.
+func _kit_rows(p: GunPick, d: WeaponDefinition) -> Array:
+	if p.wc == null or not p.wc.carries(p.w):
+		return []
+	var mass: float = p.wc.kit_mass() + (d.mass - p.cur.mass)
+	var over := mass - Controller.mass_ref() if Settings.realistic_handling else 0.0
+	var speed := clampf(1.0 - Controller.MASS_SPEED * over, Controller.MASS_SPEED_RANGE.x, Controller.MASS_SPEED_RANGE.y)
+	var noise := clampf(1.0 + Controller.MASS_NOISE * over, Controller.MASS_NOISE_RANGE.x, Controller.MASS_NOISE_RANGE.y)
+	return [[tr("Kit mass"), tr("%.2f kg") % mass], [tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(speed - 1.0) * 100.0, (noise - 1.0) * 100.0]]]
+
+## Nazwa opcji spod kursora w nagłówku zamówienia; "" — żadnej.
+func _pick_name(p: GunPick) -> String:
+	if p.slot == "":
+		return ""
+	if p.build >= 0:
+		return tr("Recommended · %s") % Upgrades.build_name(p.key, p.build)
+	if p.slot == "preset":
+		return tr("Set %d") % (int(p.id) + 1)
+	return tr("Factory") if p.id == "" else Upgrades.part_name(p.id)
+
+## Opis na karcie ławy: przy części jedno zdanie z `full` (C3; całość pokazuje [V]), nad nim klasa wymiany i drobne minusy — masa, dobycie
+## (D11, UPGRADES_CLARITY_PLAN.md E2).
+func _bench_note(p: GunPick, full: String) -> String:
+	if not p.is_part():
+		return full
+	var minor := Upgrades.trivial_text(Upgrades.part_changes(p.id))
+	var out := Upgrades.trade_label(Upgrades.trade_class(p.id)) + ("  ·  " + tr("minor: %s") % minor if minor != "" else "") + "\n" + _lead(full)
+	return out if GunModel.has_model(p.id) else out + "\n" + tr("Internal modification · compare its effects on the card.")
+
+## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` (karteczka przy części na filcu): do dwóch wierszy [parametr, różnica,
+## ocena −1 / 0 / 1] — największy zysk i największy koszt względem obecnego montażu; [] — bez zmian w liczbach.
+func _part_delta(p: GunPick, slot: String, id: String) -> Array:
+	var choice := _fit_now(p.key)
 	choice[slot] = id
-	return _top_changes(Upgrades.without_trivial(_field_changes(key, cur, _built_with(w, key, choice))))      # D11: drobne minusy zwinięte
+	return _top_changes(Upgrades.without_trivial(Upgrades.changes(p.key, p.cur, _built_with(p.w, p.key, choice))))      # D11: drobne minusy zwinięte
 
 ## Wymiana lufy z rozłożoną bronią (STRIP_VIEW_PLAN.md E1): pod nową lufą dwie najważniejsze zmiany względem starej, pod starą — że schodzi.
 func swap_notes(w: int, before: int, after: int) -> Dictionary:
@@ -922,12 +651,12 @@ func swap_notes(w: int, before: int, after: int) -> Dictionary:
 	var a := Weapons.def_build(w, Weapons.build_of(ammo_type, before))
 	var b := Weapons.def_build(w, Weapons.build_of(ammo_type, after))
 	var rows: Array = []
-	for c in _top_changes(Upgrades.without_trivial(_field_changes(key, a, b))):
+	for c in _top_changes(Upgrades.without_trivial(Upgrades.changes(key, a, b))):
 		var k := int(c[2])
 		rows.append([("▲ " if k > 0 else ("▼ " if k < 0 else "")) + "%s %s" % [c[0], c[1]], UiTheme.OK if k > 0 else (UiTheme.DANGER if k < 0 else UiTheme.MUTED)])
 	return {"new": rows, "old": [[tr("coming off"), UiTheme.MUTED]]}
 
-## Największy zysk i największy koszt z listy `_field_changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.
+## Największy zysk i największy koszt z listy `Upgrades.changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.
 func _top_changes(changes: Array) -> Array:
 	var out: Array = []
 	for kind in [1, -1]:
@@ -943,10 +672,10 @@ func _top_changes(changes: Array) -> Array:
 ## `_part_delta`, role: jedno słowo z największej korzyści (CELNOŚĆ, ZASIĘG…) wielkimi literami}. Względem obecnego montażu warianty
 ## jednego gniazda wyglądały tak samo (dominowało „zdjęcie” zamontowanej części), dlatego wiersz mówi o samej części, a zmianę
 ## po zamianie pokazują karta i karteczka na filcu. Fabryczna: brak cech i roli.
-func _part_traits(w: int, key: String, slot: String, id: String) -> Dictionary:
+func _part_traits(p: GunPick, slot: String, id: String) -> Dictionary:
 	if id == "":
 		return {"traits": [], "role": ""}
-	var changes := _field_changes(key, _built_with(w, key, {}), _built_with(w, key, {slot: id}))
+	var changes := Upgrades.changes(p.key, _built_with(p.w, p.key, {}), _built_with(p.w, p.key, {slot: id}))
 	var role := ""
 	for c: Dictionary in changes:
 		if int(c["kind"]) > 0 and String(c["role"]) != "":
@@ -955,13 +684,13 @@ func _part_traits(w: int, key: String, slot: String, id: String) -> Dictionary:
 	return {"traits": _top_changes(Upgrades.without_trivial(changes)), "role": role}
 
 ## Definicja broni `w` z częściami `choice` (gniazdo → id) i obecnym nabojem gracza.
-func _built_with(w: int, key: String, choice: Dictionary) -> RefCounted:
+func _built_with(w: int, key: String, choice: Dictionary) -> WeaponDefinition:
 	var wc = ui._local_wc()
 	var ammo_type: int = wc.ammo_of(w) if wc != null else 0
 	return Weapons.def_build(w, Weapons.build_of(ammo_type, Parts.encode(key, choice)))
 
 ## Jedno zdanie z opisu części (C3): nagłówek przed „:” i kompromis po ostatnim „;” („Dłuższa lufa — pistolet nie mieści się już
-## w kaburze (+0,15 s dobycia)”); bez „:” — pierwsze zdanie. Liczby pokazują słupki, pełny opis jest w podpowiedzi.
+## w kaburze (+0,15 s dobycia)”); bez „:” — pierwsze zdanie. Liczby pokazują słupki, pełny opis — [V].
 static func _lead(desc: String) -> String:
 	var colon := desc.find(": ")
 	if colon > 0:
@@ -970,28 +699,6 @@ static func _lead(desc: String) -> String:
 		return desc.substr(0, colon) + (" — " + rest.substr(semi + 2) if semi >= 0 else "")
 	var dot := desc.find(". ")
 	return desc.substr(0, dot + 1) if dot > 0 else desc
-
-## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
-func _scrap_progress(b: Button, frac: float) -> void:
-	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
-	if bar == null:
-		if frac < 0.0:
-			return
-		bar = ColorRect.new()
-		bar.name = "ScrapProgress"
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar.color = UiTheme.ACCENT
-		b.add_child(bar)
-	bar.visible = frac >= 0.0
-	if bar.visible:
-		bar.anchor_left = 0.0
-		bar.anchor_top = 1.0
-		bar.anchor_bottom = 1.0
-		bar.anchor_right = clampf(frac, 0.0, 1.0)
-		bar.offset_left = 2.0
-		bar.offset_right = 0.0
-		bar.offset_top = -4.0
-		bar.offset_bottom = -2.0
 
 ## Kolor jest pomocniczy: korzyści i kompromisy mają również podpis. Mieszane zmiany pozostają neutralne.
 func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
@@ -1028,126 +735,9 @@ func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
 		return int(signf(a + b)) if a * b >= 0 else 0
 	return 0
 
-## Kolumna szczegółów na papierze (jak karta ławy): marginesy karty, napisy atramentem (UiTheme.ink).
-## Stan dźwigni akcji (StationKit.action_boxes): `st` "ready" / "wait" / "busy" / "collect" ("" — z `disabled`), `price` > złomu = brak złomu.
-func _act_state(b: Button, st: String, price: int) -> void:
-	b.set_meta("st", st)
-	b.set_meta("price", price)
-
-func _dress_action(b: Button) -> void:
-	var st := String(b.get_meta("st", ""))
-	if st == "":
-		st = "wait" if b.disabled else "ready"
-	if st == "busy":
-		st = "wait"
-	if st == "ready" and (b.disabled or (int(b.get_meta("price", 0)) > Scrap.bank and Scrap.enabled())):
-		st = "broke" if int(b.get_meta("price", 0)) > Scrap.bank else "wait"
-	if String(b.get_meta("dressed", "")) == st:
-		return
-	b.set_meta("dressed", st)
-	var boxes := StationKit.action_boxes(st)
-	for k in ["normal", "hover", "pressed", "disabled", "focus"]:
-		b.add_theme_stylebox_override(k, boxes[k])
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
-		b.add_theme_color_override(c, boxes["fg"])
-	b.add_theme_constant_override("outline_size", 0)
-
-func _paper(inner: Control) -> PanelContainer:
-	var paper := PanelContainer.new()
-	paper.add_theme_stylebox_override("panel", UiTheme.paper_box())
-	paper.add_child(inner)
-	var stamp := StationKit.Stamp.new()                  # pieczątka skutku akcji (nakładka, nie zmienia układu)
-	paper.add_child(stamp)
-	paper.set_meta("stamp", stamp)
-	ui._papers.append(paper)
-	return paper
-
-## Pieczątka na widocznej karcie po udanej operacji stanowiska (ZAMÓWIONO, WYDANO, ZBADANO…).
-func _stamp(text := "") -> void:
-	for p in ui._papers:
-		var pc := p as PanelContainer
-		if pc.is_visible_in_tree():
-			var st := pc.get_meta("stamp") as StationKit.Stamp
-			_place_stamp(st)
-			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
-			return
-
-## Miejsce pieczątki: konserwacja — w linii zalecenia nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
-func _place_stamp(st: StationKit.Stamp) -> void:
-	st.place = Callable()
-	st.top = 26.0
-	st.font_size = {"service": 16, "lab": 12, "lathe": 12, "press": 12}.get(ui._mode, 15)
-	st.tilt = -5.0 if ui._mode in ["service", "lab", "lathe", "press"] else -9.0
-	if ui._mode in ["lab", "lathe"]:
-		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
-	elif ui._mode == "press":                                      # PRESS_CLARITY_PLAN.md P1: w wierszu nazwy kalibru (pod nagłówkiem druku)
-		st.place = func() -> float: return (ui._s_title.get_global_rect().get_center().y - st.global_position.y) / maxf(0.01, st.get_global_transform().get_scale().y)
-	elif ui._mode == "service":
-		st.place = func() -> float:
-			for c in ui._d_panel.get_children():                     # K2: w linii zalecenia (pusta przy sprawnej broni)
-				if c.has_meta("advice") and c.is_visible_in_tree():
-					return ui._d_panel.position.y + (c as Control).position.y + (c as Control).size.y * 0.5
-			var g = ui._jobs.get("clean", ui._jobs.get("sharpen"))
-			return ui._d_panel.position.y + (g as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
-
-func _paper_rule() -> ColorRect:
-	var r := ColorRect.new()
-	r.color = UiTheme.PAPER_EDGE
-	r.custom_minimum_size = Vector2(0, 1)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
-
-## Tytuł karty na papierze: krój nagłówków, atrament, bez obrysu.
-func _ink_heading() -> Label:
-	var l := UiTheme.heading("", 16, UiTheme.INK)
-	l.add_theme_constant_override("outline_size", 0)
-	return l
-
-## Stan części w wierszu listy (E2, `Upgrades.tag`): [tekst, kolor] — ten sam na ławie, w pracowni i przy tokarce; fabryczna — zamontowana
-## albo nic.
-func _stage_tail(key: String, slot: String, id: String) -> Array:
-	if id == "":
-		return [Upgrades.stage_word(Upgrades.Stage.FITTED), UiTheme.INK_GAIN] if Profile.fitted(key, slot) == "" else ["", UiTheme.INK_MUTED]
-	return [Upgrades.tag(id), Upgrades.ink_of(Upgrades.stage(id))]
-
-## Wiersz części tokarki i pracowni na papierze (L2): większy druk, zakreślony wybrany (jak w konserwacji), stan po myślniku.
-func _tier_row(i: int, text: String, tail: String, col: Color) -> void:
-	var sel: bool = i == ui._opt
-	var b: Button = tier_rows.take(&"part_" + ui._mode, _new_tier)
-	b.set_meta("opt", i)
-	b.text = ("%s   —   %s" % [text, tail]) if tail != "" else text
-	# STATION_UX_PLAN.md S0 (U3): ten sam kursor co szafka i gabloty — sama plama lampy miała z papierem 1,12 : 1
-	Widgets.Cursor.dress(b, Widgets.Cursor.row(sel), Widgets.row_ink(col, sel))      # bez marginesów przycisku — lista mieści się w karcie
-
-func _new_tier() -> Button:
-	var b := Button.new()
-	b.flat = false                                           # S0 (U3): płaski przycisk nie rysuje stylu — kursor (i dawna plama) były niewidoczne
-	b.focus_mode = Control.FOCUS_NONE
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override("font_size", 9)
-	b.add_theme_constant_override("outline_size", 0)
-	if ui._mode == "lab":                                    # spis części dziennika maszynopisem (E4)
-		b.add_theme_font_override("font", UiTheme.whisper_font())
-	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
-	b.pressed.connect(_pick_tier.bind(b))
-	return b
-
-func _pick_tier(b: Button) -> void:
-	ui._pick_opt(int(b.get_meta("opt")))
-
-func _new_more() -> Label:
-	return Widgets.Pen.typed("", 7, UiTheme.INK_MUTED) if ui._mode == "lab" else UiTheme.ink("", 7, UiTheme.INK_MUTED)
-
-func _rule() -> ColorRect:
-	var r := ColorRect.new()
-	r.color = UiTheme.LINE2
-	r.custom_minimum_size = Vector2(0, 1)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return r
-
 func _move_opt(d: int) -> void:
 	if ui._mode == "bench":
-		var ops = ui._options(int(ui.LIST[ui._sel]))
+		var ops = _options(int(ui.LIST[ui._sel]))
 		var indices: Array = []
 		for i in ops.size():
 			if String(ops[i]["slot"]) == ui._bench_slot:
@@ -1155,7 +745,7 @@ func _move_opt(d: int) -> void:
 		if not indices.is_empty():
 			_pick_opt(int(indices[posmod(indices.find(ui._opt) + d, indices.size())]))
 		return
-	var n = ui._options(int(ui.LIST[ui._sel])).size()
+	var n = _options(int(ui.LIST[ui._sel])).size()
 	if n == 0:
 		return
 	ui._opt = posmod(ui._opt + d, n)
@@ -1164,7 +754,7 @@ func _move_opt(d: int) -> void:
 	_reveal_option()
 
 func _pick_opt(i: int) -> void:
-	var ops = ui._options(int(ui.LIST[ui._sel]))
+	var ops = _options(int(ui.LIST[ui._sel]))
 	if i < 0 or i >= ops.size():
 		return
 	if i != ui._opt:
@@ -1204,12 +794,12 @@ func _move(d: int) -> void:
 	var n := int(choices[next])
 	if n < 0 or n >= ui.LIST.size():
 		return
-	ui._stop_clean()
+	ui._v_service._stop_clean()
 	ui._sel = n
 	ui._selection_revision += 1
 	ui._bench_slot = ""
 	(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
-	ui._opt = ui._first_part_opt()
+	ui._opt = _first_part_opt()
 	Audio.play("ui_click", Audio.BUS_UI, -14.0)
 	ui._refresh()
 
@@ -1218,24 +808,23 @@ func _select(i: int) -> void:
 		return
 	if i != ui._sel:
 		Audio.play("ui_click", Audio.BUS_UI, -14.0)
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		ui._sel = i
 		ui._selection_revision += 1
 		ui._bench_slot = ""
 		(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
-		ui._opt = ui._first_part_opt()
+		ui._opt = _first_part_opt()
 		ui._refresh()
-		ui.soften(ui._workbench._middle if ui._workbench.world else ui._arms_detail)     # miękkie przejście do nowej broni
+		ui.soften(ui._workbench._middle if ui._mode == "bench" else ui._arms_detail)     # miękkie przejście do nowej broni
 		return
 	ui._refresh()
 
-## Kursor na pierwszej części (nie na elemencie fabrycznym) — po wyborze broni widać od razu, co można kupić.
 ## Siatka i nawigacja korzystają z tej samej listy rzeczywistych opcji stanowiska.
 func _arms_list() -> Array:
 	var out: Array = []
 	for i in ui.LIST.size():
 		var w := int(ui.LIST[i])
-		if ui._mode == "bench" or ui._mode == "locker" or not ui._options(w).is_empty():
+		if ui._mode == "bench" or ui._mode == "locker" or not _options(w).is_empty():
 			out.append(i)
 	return out
 
@@ -1243,7 +832,7 @@ func _initial_selection() -> int:
 	var choices := _arms_list()
 	if choices.is_empty():
 		return 0
-	if ui._first_pick() != "" and choices.has(ui.LIST.find(Weapons.M83)):
+	if _first_pick() != "" and choices.has(ui.LIST.find(Weapons.M83)):
 		return ui.LIST.find(Weapons.M83)
 	var jobs: Array = Scrap.lathe if ui._mode == "lathe" else (Scrap.research if ui._mode == "lab" else [])
 	if ui._mode == "lathe" and jobs.is_empty():
@@ -1266,120 +855,82 @@ func _initial_selection() -> int:
 			return int(i)
 	return int(choices[0])
 
+## [ENTER] albo klik w przycisk akcji: opcja spod kursora.
 func _act() -> void:
 	ui._note_act()
-	if not ui._pending_part.is_empty() or ui._buying >= 0:
+	if _waiting():
 		return
 	var w: int = ui.LIST[ui._sel]
-	if not Scrap.is_unlocked(w):
-		if ui._mode in ["service", "lab", "lathe"]:
-			ui._say(tr("Buy it at the workshop bench first."), UiTheme.MUTED)
-		else:
-			ui._buying = w
-			Scrap.request_buy(w)
+	if not Scrap.is_unlocked(w):                             # niekupioną broń pokazuje tylko ława
+		ui._buying = w
+		Scrap.request_buy(w)
 		return
-	var ops = ui._options(w)
-	if ops.is_empty():
+	var ops := _options(w)
+	if ui._opt < 0 or ui._opt >= ops.size():
 		return
-	if ui._mode == "bench" and ui._opt < 0:
-		return
-	var o: Dictionary = ops[clampi(ui._opt, 0, ops.size() - 1)]
+	var o: Dictionary = ops[ui._opt]
+	var slot := String(o["slot"])
+	if slot == "service":
+		ui._v_service.act(w, String(o["id"]))
+	elif slot == "preset":
+		_act_set(w, o)
+	elif ui._mode == "bench":
+		_act_part(w, slot, String(o["id"]))
+	else:
+		ui._v_lab.act(String(o["id"]))
+
+## Zestaw pod kursorem: zalecany montuje to, co drużyna ma, zapisany — cały, pusty zapisuje obecny montaż.
+func _act_set(w: int, o: Dictionary) -> void:
 	var key := String(Weapons.def(w).key)
-	var id := String(o["id"])
-	if build_index(o) >= 0:
-		_fit_build(w, key, build_index(o))
+	var build := build_index(o)
+	if build >= 0:
+		_fit_build(w, key, build)
 		return
-	if String(o["slot"]) == "preset":
-		var pi := int(o["id"])
-		if Profile.preset(key, pi).is_empty():
-			ui._save_preset()
-		elif Profile.is_preset_fitted(key, pi):
-			ui._say(tr("Set %d is already fitted.") % (pi + 1), UiTheme.MUTED)
+	var i := int(o["id"])
+	if Profile.preset(key, i).is_empty():
+		_save_preset()
+	elif Profile.is_preset_fitted(key, i):
+		ui._say(tr("Set %d is already fitted.") % (i + 1), UiTheme.MUTED)
+	else:
+		var before := Profile.fit_code(w)
+		var skipped := Profile.load_preset(key, i)
+		ui._v_fx._success_fx(-6.0, false)
+		if skipped == 0:
+			ui._say(tr("Fitted set %d.") % (i + 1), UiTheme.OK)
 		else:
-			var before := Profile.fit_code(w)
-			var skipped := Profile.load_preset(key, pi)
-			ui._success_fx(-6.0, false)
-			ui._say((tr("Fitted set %d.") % (pi + 1)) if skipped == 0 else (tr("Fitted set %d — %d parts the squad no longer has stay as they were.") % [pi + 1, skipped]),
-				UiTheme.OK if skipped == 0 else UiTheme.MUTED)
-			ui._present_committed(w, before)
-		return
-	if String(o["slot"]) == "service" and id in Profile.WEAR_PARTS:
-		if not Profile.service_due(key, id):
-			ui._say(tr("Still serviceable — replace from %d%% wear.") % int(Profile.SERVICE_DUE), UiTheme.MUTED)
-		else:
-			Scrap.request_service(w, id)
-		return
-	if String(o["slot"]) == "service":
-		if ui._clean_w == w:
-			ui._stop_clean()
-			ui._say(tr("Cleaning stopped."), UiTheme.MUTED)
-			ui._refresh()
-		elif id == "sharpen" and Profile.sharpen_time(key) <= 0.0:
-			ui._say(tr("Already sharp."), UiTheme.MUTED)
-		elif id != "sharpen" and Profile.clean_time(key) <= 0.0:
-			ui._say(tr("Already clean."), UiTheme.MUTED)
-		else:
-			ui._start_clean(w)
-		return
-	if ui._mode == "lathe" and String(o["slot"]) != "service":
-		if Scrap.has_part(id):
-			ui._say(tr("Already made — fit it at the workshop bench."), UiTheme.MUTED)
-		elif Scrap.lathe.has(id):
-			ui._say(tr("On the lathe — ready after the next mission."), UiTheme.MUTED)
-		elif Scrap.schematics.has(id):
-			Scrap.request_machining(id)
-		else:
-			ui._say(tr("No schematic — research it at the lab first."), UiTheme.MUTED)
-		return
-	if ui._mode == "lab":
-		match Upgrades.stage(id):
-			Upgrades.Stage.MACHINING:
-				ui._say(tr("On the lathe — ready after the next mission."), UiTheme.MUTED)
-			Upgrades.Stage.QUEUED:
-				ui._say(tr("The lathe takes it when a slot is free") + ".", UiTheme.MUTED)
-			Upgrades.Stage.SCHEMATIC:
-				ui._say(tr("Already researched — make it on the lathe downstairs."), UiTheme.MUTED)
-			Upgrades.Stage.OWNED, Upgrades.Stage.FITTED:
-				ui._say(tr("Already known — fit it at the workshop bench."), UiTheme.MUTED)
-			Upgrades.Stage.RESEARCH:
-				ui._say(tr("Being researched — ready after the next mission."), UiTheme.MUTED)
-			_:
-				Scrap.request_research(id)
-		return
+			ui._say(tr("Fitted set %d — %d parts the squad no longer has stay as they were.") % [i + 1, skipped], UiTheme.MUTED)
+		_present_committed(w, before)
+
+## Część pod kursorem ławy: kupiona idzie na broń, inną zamawia drużyna — montuje ją dopiero odpowiedź serwera (`_on_part_result`).
+func _act_part(w: int, slot: String, id: String) -> void:
+	var key := String(Weapons.def(w).key)
 	if id != "" and not Scrap.has_part(id):
 		if Scrap.is_lab_part(id) and not Scrap.found.has(id):
 			ui._say(tr("Special-weapon parts are researched at the lab upstairs."), UiTheme.MUTED)
-		else:
-			ui._pending_part = {"id": id, "w": w, "fit": Profile.fit_code(w), "session": ui._session, "revision": ui._selection_revision}
-			Scrap.request_part(id)
-			if not ui._pending_part.is_empty():              # u klienta: serwer jeszcze nie odpowiedział, karta pokazuje czekanie
-				ui._refresh()
-	elif Profile.fitted(key, String(o["slot"])) != id:
+			return
+		ui._pending_part = {"id": id, "w": w, "fit": Profile.fit_code(w), "session": ui._session, "revision": ui._selection_revision}
+		Scrap.request_part(id)
+		if not ui._pending_part.is_empty():                  # u klienta: serwer jeszcze nie odpowiedział, karta pokazuje czekanie
+			ui._refresh()
+	elif Profile.fitted(key, slot) != id:
 		var before := Profile.fit_code(w)
-		Profile.set_fit(key, String(o["slot"]), id)
-		ui._success_fx(-6.0, false)
-		ui._say(tr("Fitted: %s.") % (tr(Parts.get_part(id)["name"]) if id != "" else tr("factory part")), UiTheme.OK)
-		ui._present_committed(w, before)
+		Profile.set_fit(key, slot, id)
+		ui._v_fx._success_fx(-6.0, false)
+		ui._say(tr("Fitted: %s.") % (Upgrades.part_name(id) if id != "" else tr("factory part")), UiTheme.OK)
+		_present_committed(w, before)
 
-func _on_result(w: int, ok: bool, reason: String) -> void:
+func _on_result(w: int, _ok: bool, reason: String) -> void:
 	if ui._buying == w:
 		ui._buying = -1
 	if not ui._open:
 		return
 	var name := String(Weapons.def(w).name)
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s unlocked — take it from the rack.") % name, UiTheme.OK)
-			ui._success_fx()
+			ui._v_fx._success_fx()
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Scrap.price_of(w), UiTheme.DANGER)
+			ui._refuse_poor(Scrap.price_of(w))
 		"owned":
 			ui._say(tr("%s is already unlocked.") % name, UiTheme.MUTED)
 		"later":
@@ -1387,7 +938,7 @@ func _on_result(w: int, ok: bool, reason: String) -> void:
 		"reward":
 			ui._say("Defeat the Leech to unlock it.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	ui._refresh()
 
 func _on_part_result(id: String, ok: bool, reason: String) -> void:
@@ -1396,28 +947,20 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 		ui._pending_part.clear()
 	if not ui._open:
 		return
-	var nm := tr(String(Parts.get_part(id).get("name", id)))
 	match reason:
-		"station":
-			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
-		"repeat":
-			ui._say(tr("Please wait before repeating this action."), UiTheme.MUTED)
-		"serviced":
-			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
-			ui._say(tr("%s unlocked for the squad and fitted to your gun.") % nm, UiTheme.OK)
-			ui._success_fx(-4.0, false)
+			ui._say(tr("%s unlocked for the squad and fitted to your gun.") % Upgrades.part_name(id), UiTheme.OK)
+			ui._v_fx._success_fx(-4.0, false)
 		"poor":
-			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % Scrap.part_cost(id), UiTheme.DANGER)
+			ui._refuse_poor(Scrap.part_cost(id))
 		"owned":
-			ui._say(tr("The squad already has %s.") % nm, UiTheme.MUTED)
+			ui._say(tr("The squad already has %s.") % Upgrades.part_name(id), UiTheme.MUTED)
 		"locked":
 			ui._say("Unlock the weapon first.", UiTheme.MUTED)
 		_:
-			ui._say("Cannot do that.", UiTheme.DANGER)
+			ui._refuse(reason)
 	if ok and not context.is_empty() and int(context["session"]) == ui._session and int(context["revision"]) == ui._selection_revision and int(ui.LIST[ui._sel]) == int(context["w"]):
-		ui._present_committed(int(context["w"]), int(context["fit"]))
+		_present_committed(int(context["w"]), int(context["fit"]))
 	else:
 		ui._refresh()
 
@@ -1433,37 +976,28 @@ func hint(pad: bool) -> String:
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 
-## Zakładka ARMS: siatka broni, kartka „do zrobienia” stołu konserwacji, karta szczegółów, pracownia / tokarka i ława rusznikarza.
+## Zakładka ARMS: kartka broni pod zakładkami teczki (konserwacja, pracownia, tokarka), ława rusznikarza i wspólny przycisk akcji pod nimi.
 func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 10)
-	body.add_child(left)
-	ui._arms_left = left
-	var grid := GridContainer.new()
-	grid.columns = ui.COLS
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	left.add_child(grid)
-	for i in ui.LIST.size():
-		var t = ui._make_tile(int(ui.LIST[i]), i)
-		grid.add_child(t)
-		ui._tiles.append(t)
-	ui._arms_paper = ui._paper(ui._build_detail())
+	ui._arms_paper = ui._v_fx._paper(_build_detail())
 	ui._arms_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ui._arms_col = VBoxContainer.new()
-	ui._arms_col.add_theme_constant_override("separation", 0)
-	body.add_child(ui._arms_col)
-	ui._v_service.build_tabs(ui._arms_col)
-	ui._arms_col.add_child(ui._arms_paper)
-	ui._build_lab_lathe(left, body)
-	ui._legacy_stage = ui._d_stage as GunStage
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(col)
+	ui._v_service.build_tabs(col)
+	col.add_child(ui._arms_paper)
 	ui._workbench = GunsmithPanel.new()
-	ui._workbench.custom_minimum_size = Vector2(606, 240)
+	ui._workbench.custom_minimum_size = Vector2(440, 240)
 	root.add_child(ui._workbench)
 	ui._workbench.visible = false
-	ui._workbench.foley.connect(ui._station_sound)
-	ui._workbench.weapon_selected.connect(ui._select)
-	ui._workbench.slot_selected.connect(ui._pick_slot)
-	ui._workbench.option_selected.connect(ui._pick_opt)
+	ui._workbench.weapon_selected.connect(_select)
+	ui._workbench.slot_selected.connect(_pick_slot)
+	ui._workbench.option_selected.connect(_pick_opt)
 	ui._workbench.inspect_requested.connect(ui._inspect)
-	ui._workbench.save_requested.connect(ui._save_current_preset)
+	ui._workbench.save_requested.connect(_save_current_preset)
+	ui._action = Button.new()
+	ui._action.focus_mode = Control.FOCUS_NONE
+	ui._action.add_theme_font_size_override("font_size", 10)
+	ui._action.add_theme_color_override("font_disabled_color", UiTheme.BONE_DIM)     # wyłączona akcja niesie podpowiedź („wybierz gniazdo”)
+	ui._action.pressed.connect(ui._act)
+	root.add_child(ui._action)

@@ -23,7 +23,7 @@ const CleanTable := preload("res://scripts/clean_table.gd")
 const STATIONS := {"p": "res://scripts/locker_station.gd", "j": "res://scripts/service_bench.gd", "h": "res://scripts/workshop.gd",
 	"x": "res://scripts/press_bench.gd", "z": "res://scripts/pyro_bench.gd", "c": "res://scripts/lab_bench.gd", "d": "res://scripts/lathe_bench.gd"}
 const ASPECTS := {"16:9": 16.0 / 9.0, "21:9": 21.0 / 9.0, "16:10": 1.6}
-const BANDS := [Vector2(0.0, 0.36), Vector2(0.0, 0.5)]   ## wolny pas przy karcie z prawej (workshop_ui.gd CARD_MAX_W 0,64) i węższej karcie
+const BANDS := [Vector2(0.0, 0.36), Vector2(0.0, 0.5)]   ## wolne pasy węższe niż w grze (karta bierze najwyżej 0,4 okna — workshop_ui.gd CARD_MAX_W)
 const Hub := preload("res://scripts/maps/z1_hub.gd")
 const Mission := preload("res://scripts/maps/z1_m1.gd")
 const TILE := 16.0

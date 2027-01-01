@@ -1,7 +1,6 @@
 extends RefCounted
-## Kontrolki kart stanowisk (WORKSHOP_IMMERSION_PLAN.md R0.3): moneta złomu, paski, kafle broni, zaopatrzenia, perków i wyglądu,
-## podgląd postaci. Wydzielone z workshop_ui.gd bez zmian; panel trzyma do nich aliasy (`const Tile := Widgets.Tile`), więc widoki
-## stanowisk i testy sięgają po nie jak dawniej (`ui.Tile`).
+## Kontrolki kart stanowisk (WORKSHOP_IMMERSION_PLAN.md R0.3): paski, zakładki teczki i kartoteki, wiersze druku, podgląd postaci.
+## Panel, widoki stanowisk i testy sięgają po nie przez `const Widgets := preload(…)`.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Look := preload("res://scripts/look.gd")
@@ -9,55 +8,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const LookPrep := preload("res://scripts/look_prep.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
-const GOLD := Color(0.95, 0.8, 0.4)
-
-## Moneta złomu (8×8).
-class Coin extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(8, 8)
-	func _draw() -> void:
-		var gold := Color(0.95, 0.78, 0.32)
-		var dark := Color(0.5, 0.36, 0.1)
-		if UiTheme.hd_on():
-			draw_circle(Vector2(4, 4), 4.0, dark)
-			draw_circle(Vector2(4, 4), 3.2, gold)
-			draw_arc(Vector2(4, 4), 2.1, 0.0, TAU, 20, dark, 0.8, true)
-			draw_arc(Vector2(4, 4), 2.9, PI * 1.1, PI * 1.6, 8, Color(1, 0.95, 0.7), 0.9, true)
-			return
-		draw_rect(Rect2(2, 0, 4, 8), dark)
-		draw_rect(Rect2(0, 2, 8, 4), dark)
-		draw_rect(Rect2(2, 1, 4, 6), gold)
-		draw_rect(Rect2(1, 2, 6, 4), gold)
-		draw_rect(Rect2(3, 2, 2, 4), dark)
-
-## Trzy kwadraciki poziomu ulepszeń.
-class TierBar extends Control:
-	var level := 0                ## odblokowane części broni
-	var total := 3                ## wszystkie części broni (parts.gd)
-	var maxed := false
-	var inked := false            ## kropki atramentem (kafel na papierze, pracownia)
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(26, 7)
-	func _draw() -> void:
-		for i in total:
-			var r := Rect2(float(i) * 9.0, 0, 7, 7)
-			if inked:
-				draw_arc(r.get_center(), 3.0, 0.0, TAU, 16, UiTheme.INK, 1.0, true)
-				if i < level:
-					draw_circle(r.get_center(), 2.2, UiTheme.INK_GAIN if maxed else UiTheme.INK)
-				continue
-			if i < level:
-				var fc := Color(0.45, 1.0, 0.55) if maxed else Color(1.0, 0.72, 0.28)
-				if UiTheme.hd_on():
-					UiTheme.pill(self, r, fc, true)
-				else:
-					draw_rect(r, fc)
-			elif UiTheme.hd_on():
-				UiTheme.pill(self, r, Color(UiTheme.BONE_DIM, 0.8), false)
-			else:
-				draw_rect(r, Color(UiTheme.BONE_DIM, 0.8), false, 1.0)
+const StationKit := preload("res://scripts/station_kit.gd")
 
 ## Pasek na papierowej karcie (stan broni, zużycie części): ślad, wypełnienie i opcjonalna kreska granicy (np. do ilu czyszczenie przywróci stan).
 class PaperBar extends Control:
@@ -136,64 +87,6 @@ class NewDot extends Control:
 		draw_circle(Vector2(3.5, 3.5), 3.5, Color(0, 0, 0, 0.6))
 		draw_circle(Vector2(3.5, 3.5), 2.6, UiTheme.ACCENT)
 
-## Wspólny kafel stanowisk (bronie, zaopatrzenie, perki, wygląd): miniatura po lewej, nazwa, jedna linia stanu (albo cena z monetą)
-## i najwyżej jeden wskaźnik z kropek przy prawej krawędzi — zawsze z podpisem w linii stanu albo z podpowiedzią.
-class CardTile extends Button:
-	var icon_node: Control
-	var name_label: Label
-	var state_label: Label
-	var coin: Coin
-	var price_label: Label
-	var bar: Control
-	var _new_dot: NewDot
-	func _init() -> void:
-		focus_mode = Control.FOCUS_NONE
-		toggle_mode = false
-		custom_minimum_size = Vector2(150.0, 46.0)
-	var lit := false
-	var box_normal: StyleBox              ## własne tło kafla (pudełko na półce, przegroda skrzyni); null — kafel stanowiska
-	var box_lit: StyleBox
-	## Światło jako kursor (STATION_CARDS_PLAN.md §5): wybrany kafel stoi w snopie lampy, reszta jest przygaszona — miniatura ciemnieje,
-	## nazwa i cena zostają czytelne. Bez pomarańczowej ramki.
-	func set_lit(on: bool) -> void:
-		lit = on
-		var sbox: StyleBox = (box_lit if on else box_normal) if box_normal != null else UiTheme.tile_box("selected" if on else "normal")
-		if get_theme_stylebox("normal") != sbox:
-			for st in ["normal", "pressed", "focus"]:
-				add_theme_stylebox_override(st, sbox)
-		if icon_node != null:
-			icon_node.self_modulate = Color.WHITE if on or paper else Color(0.6, 0.58, 0.55)
-		queue_redraw()
-	var paper := false                    ## zakładka kartoteki na papierze: bez plamy lampy i bez przygaszania miniatury
-	func _draw() -> void:
-		if paper:
-			if lit:                                               # znacznik wyboru poza kolorem
-				draw_rect(Rect2(3.0, 6.0, 1.5, size.y - 12.0), UiTheme.INK)
-			return
-		if lit:
-			draw_texture_rect(UiTheme.lamp_pool(), Rect2(Vector2(-size.x * 0.12, -size.y * 0.55), Vector2(size.x * 0.75, size.y * 1.9)), false)
-	## Kropka „nowe” w prawym górnym rogu kafla.
-	func set_new(on: bool) -> void:
-		if on and _new_dot == null:
-			_new_dot = NewDot.new()
-			_new_dot.position = Vector2(custom_minimum_size.x - 11.0, 4.0)
-			add_child(_new_dot)
-		if _new_dot != null:
-			_new_dot.visible = on
-	## Kropki wskaźnika przy prawej krawędzi, w linii stanu (szerokość z liczby kropek).
-	func place_bar() -> void:
-		if bar == null:
-			return
-		var n := int(bar.get("maxn")) if bar.get("maxn") != null else int(bar.get("total"))
-		var w := maxf(7.0, float(n) * 9.0 - 2.0)
-		bar.custom_minimum_size.x = w
-		bar.position = Vector2(custom_minimum_size.x - 6.0 - w, custom_minimum_size.y - 19.0)
-
-## Kafel broni w siatce stanowiska. Siatka jest schowana na każdym stanowisku (listę broni niosą zakładki teczki), kafel mówi tylko,
-## które bronie stanowisko obsługuje.
-class Tile extends CardTile:
-	var weapon := 0
-
 ## Kropki zapasu drużyny: `have` wypełnionych z `maxn` (jak kwadraciki poziomu ulepszeń broni).
 class StockBar extends Control:
 	var have := 0
@@ -219,25 +112,6 @@ class StockBar extends Control:
 			else:
 				draw_rect(r, Color(UiTheme.BONE_DIM, 0.8), false, 1.0)
 
-## Pasek poziomu profilu: wypełnienie = postęp XP w bieżącym poziomie.
-class LevelBar extends Control:
-	var frac := 0.0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 7)
-		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	func _draw() -> void:
-		if UiTheme.hd_on():
-			UiTheme.pill(self, Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.07, 0.9), true)
-			if frac > 0.0:
-				UiTheme.pill(self, Rect2(1, 1, maxf(size.y - 2.0, (size.x - 2.0) * frac), size.y - 2.0), Color(0.55, 0.8, 1.0), true)
-			UiTheme.pill(self, Rect2(Vector2.ZERO, size), Color(UiTheme.BONE_DIM, 0.8), false)
-			return
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.07, 0.9))
-		draw_rect(Rect2(Vector2.ZERO, size), Color(UiTheme.BONE_DIM, 0.8), false, 1.0)
-		draw_rect(Rect2(1, 1, maxf(0.0, (size.x - 2.0) * frac), size.y - 2.0), Color(0.55, 0.8, 1.0))
-
-## Kafel perku w siatce: miniatura + nazwa + stan (poziom odblokowania / założony / dostępny).
 ## Podgląd postaci z arkusza HD (256×384 na klatkę): animowany (bieg/idle) w kafelku i w szczegółach zakładki LOOK. Arkusz ładowany leniwie (z mipmapami).
 class LookView extends Control:
 	var code := 0
@@ -337,39 +211,6 @@ class Look3DView extends Control:
 		_t += delta
 		_c3d.set_view_yaw(fmod(_t * 28.0, 360.0))
 		_c3d.update(delta, "idle", 1.0, Vector2(1.0, 0.0), 0.0, true, Color.WHITE)
-
-## Kafel stroju (wyższy — postać na całą wysokość).
-## Miniatura stroju z renderu modelu 3D (tools/bake_look_portraits.gd → art/portraits/look_<płeć>_<strój>.png), stopami na dole kafla.
-class LookPortrait extends Control:
-	var tex: Texture2D
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	func set_code(c: int) -> void:
-		var path := Look.portrait_path(c)
-		tex = load(path) as Texture2D if ResourceLoader.exists(path) else null
-		material = Look.portrait_material(c)
-		queue_redraw()
-	func _draw() -> void:
-		if tex == null:
-			return
-		var ts := tex.get_size()
-		var s := minf(size.x / ts.x, size.y / ts.y)
-		var w := ts * s
-		draw_texture_rect(tex, Rect2(Vector2((size.x - w.x) * 0.5, size.y - w.y), w), false)
-
-## Kafel stroju (wyższy — postać na całą wysokość).
-class LookTile extends CardTile:
-	var code := 0
-	var view: Control
-
-## Kafel perku: stan (założony / dostępny / poziom odblokowania).
-class PerkTile extends CardTile:
-	var perk := ""
-
-## Kafel zaopatrzenia: cena z monetą w linii stanu, kropki = zapas drużyny.
-class SupplyTile extends CardTile:
-	var kind := ""
 
 ## Tło pod kartą stanowiska (WORKSHOP_IMMERSION_PLAN.md R1.3): zamiast jednolitej zasłony 0,65 lekkie przyciemnienie i winieta, żeby
 ## w wolnym pasie było widać stół w Kryjówce (kamera świata najeżdża na niego, view3d.gd). Ciemniej przy krawędziach ekranu i przy
@@ -766,14 +607,142 @@ class FormHead extends HBoxContainer:
 		title.text = t
 		code.text = c
 
-## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
-## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
-## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
+# ---------------------------------------------------------------- wspólne kawałki karty
+
+## Cienka kreska między częściami karty; `paper_rule` — ta sama na kartce.
+static func rule(col := UiTheme.LINE2) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = col
+	r.custom_minimum_size = Vector2(0, 1)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+static func paper_rule() -> ColorRect:
+	return rule(UiTheme.PAPER_EDGE)
+
+## Tytuł na kartce: krój nagłówków, atrament, bez obrysu.
+static func ink_heading() -> Label:
+	var l := UiTheme.heading("", 16, UiTheme.INK)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
+
+## Stan dźwigni akcji (StationKit.action_boxes): `st` "ready" / "wait" / "busy" / "collect" ("" — z `disabled`), `price` > złomu = brak złomu.
+## Wygląd nakłada `dress_action`, raz na koniec odświeżenia karty.
+static func act_state(b: Button, st: String, price: int) -> void:
+	b.set_meta("st", st)
+	b.set_meta("price", price)
+
+static func dress_action(b: Button) -> void:
+	var st := String(b.get_meta("st", ""))
+	if st == "":
+		st = "wait" if b.disabled else "ready"
+	if st == "busy":
+		st = "wait"
+	if st == "ready" and (b.disabled or (int(b.get_meta("price", 0)) > Scrap.bank and Scrap.enabled())):
+		st = "broke" if int(b.get_meta("price", 0)) > Scrap.bank else "wait"
+	if String(b.get_meta("dressed", "")) == st:
+		return
+	b.set_meta("dressed", st)
+	var boxes := StationKit.action_boxes(st)
+	for k in ["normal", "hover", "pressed", "disabled", "focus"]:
+		b.add_theme_stylebox_override(k, boxes[k])
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		b.add_theme_color_override(c, boxes["fg"])
+	b.add_theme_constant_override("outline_size", 0)
+
+## Przycisk akcji na początku wypełniania karty: widoczny, czynny, bez stanu i bez paska złomu.
+static func clear_action(b: Button) -> void:
+	b.disabled = false
+	b.modulate.a = 1.0
+	act_state(b, "", 0)
+	scrap_progress(b, -1.0)
+
+## Czynność za `price` złomu (0 — darmowa); przy braku złomu pasek postępu pokazuje, ile już jest (C3).
+static func act_ready(b: Button, price := 0) -> void:
+	act_state(b, "ready", price)
+	if Scrap.enabled() and Scrap.bank < price:
+		scrap_progress(b, float(Scrap.bank) / float(price))
+
+## Nie ma czego zrobić: przycisk znika, a jego miejsce zostaje i karta nie skacze. Spacja trzyma wysokość — pusty przycisk jest o wiersz niższy.
+static func no_action(b: Button) -> void:
+	b.text = " "
+	b.disabled = true
+	b.modulate.a = 0.0
+
+## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
+static func scrap_progress(b: Button, frac: float) -> void:
+	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
+	if bar == null:
+		if frac < 0.0:
+			return
+		bar = ColorRect.new()
+		bar.name = "ScrapProgress"
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.color = UiTheme.ACCENT
+		b.add_child(bar)
+	bar.visible = frac >= 0.0
+	if bar.visible:
+		bar.anchor_left = 0.0
+		bar.anchor_top = 1.0
+		bar.anchor_bottom = 1.0
+		bar.anchor_right = clampf(frac, 0.0, 1.0)
+		bar.offset_left = 2.0
+		bar.offset_right = 0.0
+		bar.offset_top = -4.0
+		bar.offset_bottom = -2.0
+
+# ---------------------------------------------------------------- słupki „przed → po”
+
+## Zmiany `changes` (Upgrades.changes: label, text, kind, a, b, lower, bool) na liście `rows` — ława, pracownia, tokarka i prasa: legenda, a pod
+## nią słupek na zmianę, zawsze „dłuższy = lepiej”; zmiana bez skali (tryb ognia, nowy efekt) samym wpisem. Bez zmian — nic.
+static func compare_rows(rows: RowPool, before: String, after: String, changes: Array) -> void:
+	if changes.is_empty():
+		return
+	(rows.take(&"legend", _new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [before, after, TranslationServer.translate("longer = better")]
+	for c: Dictionary in changes:
+		var kind := int(c["kind"])
+		var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
+		if bool(c.get("bool", false)):
+			(rows.take(&"form", new_form_row) as FormRow).put(String(c["label"]), String(c["text"]), col)
+			continue
+		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
+		(rows.take(&"bar", _new_bar) as CompareRow).put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
+
+## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
+static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
+	const TOP := 0.85
+	if lower:
+		var m := minf(a, b)
+		var fa := TOP if a <= 0.0001 else TOP * maxf(m, 0.0) / a
+		var fb := TOP if b <= 0.0001 else TOP * maxf(m, 0.0) / b
+		return Vector2(maxf(fa, 0.06), maxf(fb, 0.06))
+	var hi := maxf(a, b)
+	if hi <= 0.0001:
+		return Vector2(0.06, 0.06)
+	return Vector2(maxf(TOP * maxf(a, 0.0) / hi, 0.06), maxf(TOP * maxf(b, 0.0) / hi, 0.06))
+
+## Pusty wiersz formularza na listę (`RowPool.take`).
+static func new_form_row() -> FormRow:
+	return FormRow.new("", "")
+
+static func _new_bar() -> CompareRow:
+	return CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)
+
+static func _new_legend() -> Label:
+	var l := Pen.typed("", 7, UiTheme.INK_MUTED)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	return l
+
+# ---------------------------------------------------------------- etykiety nad modelem w świecie
+
 const LABEL_FONT := 15                       ## rozmiar napisu etykiety nad modelem (nakładka bez skali karty)
 const LABEL_LINE := Color(0.77, 0.69, 0.44, 0.65)
 const LABEL_PIN := Color(0.93, 0.69, 0.3)
 const LABEL_THICK := 1.6
 
+## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
+## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
+## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
 static func world_label(b: Button, selected: bool) -> void:
 	if not _label_boxes.has(selected):
 		_label_boxes[selected] = [0.62, 0.78].map(func(dark: float) -> StyleBoxFlat:
@@ -847,22 +816,30 @@ const TAB_ICON := Rect2(14, 3, 76, 20)       ## miniatura (broń, przedmiot)
 const TAB_NAME := Vector2(14, 22)            ## nazwa — atrament
 const TAB_STATE := Vector2(14, 37)           ## stan — przygaszony atrament
 
-## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty. Zwraca tło (meta „tab”).
-static func side_tab(b: Button, lit: bool) -> SideTab:
-	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
-	var tab := SideTab.new(lit)
-	b.add_child(tab)
-	b.move_child(tab, 0)
-	b.set_meta("tab", tab)
-	return tab
+## Boczna zakładka kartoteki jako przycisk: tło (`back`), miniatura, nazwa i linia stanu — jeden szablon listy broni ARMS i listy przedmiotów
+## ZAOPATRZENIA. Styl przycisku przezroczysty, papier rysuje tło pod napisami.
+class TabButton extends Button:
+	var back := SideTab.new()
+	var icon_node: Control
+	var name_label := UiTheme.ink("", 9, UiTheme.INK)
+	var state_label := UiTheme.ink("", 7, UiTheme.INK_MUTED)
+	func _init(view: Control) -> void:
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = TAB_SIZE
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		icon_node = view
+		icon_node.position = TAB_ICON.position
+		icon_node.size = TAB_ICON.size
+		name_label.position = TAB_NAME
+		state_label.position = TAB_STATE
+		for n: Control in [back, icon_node, name_label, state_label]:
+			add_child(n)
 
-## Boczna zakładka kartoteki (E4): broń na ławie — wybrana w kolorze kartki i wysunięta, pozostałe ciemniejsze. Rysowana pod napisami
-## przycisku.
+## Tło zakładki (E4): wybrana w kolorze kartki i wysunięta, pozostałe ciemniejsze. Rysowane pod napisami przycisku.
 class SideTab extends Control:
 	var lit := false
-	func _init(on := false) -> void:
-		lit = on
+	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	func set_lit(on: bool) -> void:

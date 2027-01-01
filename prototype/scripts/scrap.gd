@@ -789,7 +789,6 @@ func _fuse_server(kind: String, idx: int, peer_id: int) -> void:
 func _fuse_result_rpc(kind: String, reason: String) -> void:
 	fuse_result.emit(kind, reason == "ok", reason)
 
-## Czy część `id` należy do broni specjalnej (badanie w pracowni zamiast zakupu na ławie).
 ## Pracownia działa od pierwszej próbki: wcześniej nie ma w niej co robić (WORKSHOP_PLAN.md §6). Raz rozpoczęty łańcuch zostawia ją otwartą.
 func lab_open() -> bool:
 	return samples > 0 or not research.is_empty() or lathe_open_jobs() or _owns_lab_part()
@@ -807,6 +806,7 @@ func _owns_lab_part() -> bool:
 			return true
 	return false
 
+## Czy część `id` należy do broni specjalnej (badanie w pracowni zamiast zakupu na ławie).
 func is_lab_part(id: String) -> bool:
 	return String(Parts.get_part(id).get("weapon", "")) in LAB_WEAPONS
 

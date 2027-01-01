@@ -1,7 +1,7 @@
 extends HBoxContainer
-## Prezentacja ławy ARMS. Dane i operacje należą do WorkshopUI; ten panel tylko wybiera i pokazuje.
+## Karta ławy ARMS. Dane i operacje należą do WorkshopUI; ten panel tylko wybiera i pokazuje. Broń leży w imadle w świecie
+## (BENCH_WORLD_PLAN.md), a etykiety jej gniazd na nakładce pełnego ekranu (`bind_world`).
 const UiTheme := preload("res://scripts/ui_theme.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
 const GunIcon := preload("res://scripts/gun_icon.gd")
 const Actions := preload("res://scripts/actions.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
@@ -16,8 +16,6 @@ signal slot_selected(slot: String)
 signal option_selected(index: int)
 signal inspect_requested
 signal save_requested
-## Dźwięk przedmiotu ze sceny ławy (gun_stage.gd `foley`) — panel stanowisk gra go w świecie przy stole.
-signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
 const ORDER_ROW_H := 19.0              ## wysokość wiersza zamówienia (Widgets.OrderRow)
@@ -25,7 +23,7 @@ const SLOT_TILE_H := 34.0             ## C4: kafel gniazda — nazwa i zamontowa
 const BARS := 4                        ## C3: tyle słupków porównania na karcie; reszta pod [V]
 const ORDER_ROWS := 5                  ## BENCH_CLARITY_PLAN.md C2: tyle wierszy zamówienia bez przewijania; zamówienie nie rośnie ponad treść
 
-var stage: GunStage
+var rack_w := 98.0                     ## szerokość stojaka z miejscem na suwak; ZAOPATRZENIE bierze ją na swoje zakładki (supply_view.gd)
 var _rack: VBoxContainer
 var _rack_scroll: ScrollContainer
 var _rack_all: Button
@@ -58,12 +56,9 @@ var _hotspots: Array = []
 var _chips: VBoxContainer
 var felt_tag := false                  ## C5: karteczka B2 przy części na filcu widoczna (workshop_ui.gd `_world_preview`) — znaczniki zbędne
 var _chips_want := false               ## C5: są zmiany do pokazania (widoczność zależy jeszcze od etykiety gniazda w kadrze)
-## BENCH_WORLD_PLAN.md B1: broń w imadle na ławie w świecie zamiast podglądu — podgląd schowany i nie renderuje, etykiety gniazd na
-## nakładce pełnego ekranu nad bronią z rzutu kamery świata (`anchor_of(gniazdo) → punkt ekranu`, INF — nie widać).
-var world := false
+## BENCH_WORLD_PLAN.md B1: punkt ekranu, nad którym wisi etykieta gniazda (`anchor_of(gniazdo)`, rzut kamery świata); INF — nie widać.
 var anchor_of: Callable
-var _middle: VBoxContainer             ## kolumna: nagłówek, podgląd, gniazda, zamówienie
-var _paper: PanelContainer             ## karta ewidencyjna broni — w trybie świata pod zamówieniem (wąska karta, B1)
+var _middle: VBoxContainer             ## kolumna: nagłówek, gniazda, zamówienie, karta ewidencyjna
 var _payload: Dictionary = {}
 var _rack_rows: RowPool
 var _slot_rows: RowPool
@@ -145,15 +140,13 @@ class MasteryRings extends Control:
 
 class Anchors extends Control:
 	var lines: Array = []
-	var thick := 0.6                                       ## B1: nad bronią w świecie (nakładka bez skali karty) — grubiej
 	func _draw() -> void:
 		for ln in lines:
-			Widgets.draw_label_line(self, ln[0], ln[1], thick)
+			Widgets.draw_label_line(self, ln[0], ln[1])
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 7)
 	var rack_box := VBoxContainer.new()
-	rack_box.custom_minimum_size.x = 98
 	add_child(rack_box)
 	var rack_modes := HBoxContainer.new()
 	rack_modes.add_theme_constant_override("separation", 2)
@@ -170,7 +163,8 @@ func _ready() -> void:
 	_rack_scroll.add_child(_rack)
 	_rack_rows = RowPool.new(_rack)
 	# miejsce na suwak stojaka zarezerwowane zawsze — przy pełnej zbrojowni (WSZYSTKIE) karta nie poszerza się o suwak
-	rack_box.custom_minimum_size.x = maxf(98.0, 94.0 + _rack_scroll.get_v_scroll_bar().get_combined_minimum_size().x + 2.0)
+	rack_w = maxf(rack_w, Widgets.TAB_SIZE.x + _rack_scroll.get_v_scroll_bar().get_combined_minimum_size().x + 2.0)
+	rack_box.custom_minimum_size.x = rack_w
 	var middle := VBoxContainer.new()
 	_middle = middle
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -199,17 +193,8 @@ func _ready() -> void:
 	_ident.add_theme_constant_override("separation", 14)
 	_ident.visible = false                                 # E6: tylko na zakładce KARTA
 	middle.add_child(_ident)
-	stage = GunStage.new()
-	stage.modulate = Color(0.86, 0.85, 0.8)               # mata przyciemniona — światło lampy pada na metrykę i zawieszki (ST-01)
-	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.custom_minimum_size.y = 104
-	middle.add_child(stage)
-	stage.slot_clicked.connect(func(slot: String): slot_selected.emit(slot))
-	stage.foley.connect(func(k: String, v: int, d: float, p: float): foley.emit(k, v, d, p))
 	_overlay = Anchors.new()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage.add_child(_overlay)
 	var spots := Control.new()                             # etykiety gniazd; znaczniki zmian leżą nad nimi
 	spots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -241,10 +226,9 @@ func _ready() -> void:
 	_part_scroll.add_child(_parts)
 	_part_rows = RowPool.new(_parts)
 	var paper := PanelContainer.new()
-	_paper = paper
-	paper.custom_minimum_size.x = 165
+	paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	paper.add_theme_stylebox_override("panel", _paper_box())
-	add_child(paper)
+	middle.add_child(paper)
 	var card := VBoxContainer.new()
 	card.add_theme_constant_override("separation", 4)
 	paper.add_child(card)
@@ -339,8 +323,6 @@ func _ready() -> void:
 	_save = _button(tr("Save current set"), func(): save_requested.emit())
 	_secondary(_save)
 	card.add_child(_save)
-	visibility_changed.connect(_visibility)
-	stage.set_reduced_motion(Settings.reduce_fx)
 
 ## Zakładka KARTA (E6, D7): stan, nabój, zabójstwa i wprawa pod nazwą broni; drugi raz — z powrotem same części.
 func toggle_card() -> void:
@@ -348,24 +330,11 @@ func toggle_card() -> void:
 	_ident.visible = card_open
 	_card_btn.add_theme_color_override("font_color", UiTheme.ACCENT if card_open else UiTheme.TEXT)
 
-## Tryb świata (B1): podgląd schowany, etykiety gniazd przenoszą się na `overlay_parent` (pełny ekran, poza skalowaną kartą).
-func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
-	world = on
+## Etykiety gniazd idą na nakładkę `overlay_parent` (pełny ekran, poza skalowaną kartą), nad broń w imadle; `anchors` — `anchor_of`.
+func bind_world(overlay_parent: Control, anchors: Callable) -> void:
 	anchor_of = anchors
-	stage.visible = not on
-	var parent: Node = overlay_parent if on else stage
-	if _overlay.get_parent() != parent:
-		_overlay.get_parent().remove_child(_overlay)
-		parent.add_child(_overlay)
-		_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.thick = Widgets.LABEL_THICK if on else 0.6
-	var host: Node = _middle if on else self                 # karta ewidencyjna pod zamówieniem — części mają całą szerokość kolumny
-	if _paper.get_parent() != host:
-		_paper.get_parent().remove_child(_paper)
-		host.add_child(_paper)
-	_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
-	_slot_signature = ""
-	_visibility()
+	overlay_parent.add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 ## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
 func stamp_fitted() -> void:
@@ -451,7 +420,6 @@ func present(data: Dictionary) -> void:
 	_state.visible = _state.text != ""
 	_part_title.text = String(data["part_name"]) if int(data["option"]) >= 0 else tr("Gunsmith's card")
 	_save.disabled = not bool(data["unlocked"]) or bool(data["pending"])
-	_inspect.disabled = int(data["option"]) < 0 and not world      # B3: na ławie w świecie oględziny są zawsze (broń z imadła przed kamerę)
 	_present_rack()
 	_present_slots()
 	_present_chips()
@@ -496,36 +464,21 @@ func _present_rack() -> void:
 	for record in records:
 		if not _show_all and not bool(record["carried"]):
 			continue
-		var b := _rack_rows.take(&"tab", _make_tab) as Button
+		var b := _rack_rows.take(&"tab", _make_tab) as Widgets.TabButton
 		b.set_meta("index", int(record["index"]))
-		(b.get_meta("tab") as Widgets.SideTab).set_lit(bool(record["selected"]))
-		(b.get_meta("icon") as GunIcon).set_gun(int(record["row"]), record["color"], Color.WHITE)
-		(b.get_meta("name") as Label).text = String(record["name"])
-		(b.get_meta("status") as Label).text = String(record["status"])
+		b.back.set_lit(bool(record["selected"]))
+		(b.icon_node as GunIcon).set_gun(int(record["row"]), record["color"], Color.WHITE)
+		b.name_label.text = String(record["name"])
+		b.state_label.text = String(record["status"])
 		(b.get_meta("dot") as Control).visible = bool(record.get("new", false))       # broń ma część, której gracz jeszcze nie oglądał
 	_rack_rows.end()
 
 ## Broń na stojaku: zakładka kartoteki (E4; dawniej zawieszka na haku), ten sam szablon co lista przedmiotów zaopatrzenia
 ## (SUPPLY_CLARITY_PLAN.md §2a).
 func _make_tab() -> Button:
-	var b := _button("", Callable())
+	var b := Widgets.TabButton.new(GunIcon.new())
 	b.pressed.connect(func(): weapon_selected.emit(int(b.get_meta("index"))))
-	b.custom_minimum_size = Widgets.TAB_SIZE                      # podpis stanu nie dotyka dolnej ramki
-	Widgets.side_tab(b, false)
-	var icon := GunIcon.new()
-	icon.position = Widgets.TAB_ICON.position
-	icon.size = Widgets.TAB_ICON.size
-	b.add_child(icon)
-	b.set_meta("icon", icon)
-	var label := UiTheme.ink("", 9, UiTheme.INK)
-	label.position = Widgets.TAB_NAME
-	b.add_child(label)
-	b.set_meta("name", label)
-	var status := UiTheme.ink("", 7, UiTheme.INK_MUTED)
-	status.position = Widgets.TAB_STATE
-	b.add_child(status)
-	b.set_meta("status", status)
-	var dot := _new_dot(Vector2(b.custom_minimum_size.x - 10.0, 3.0))
+	var dot := _new_dot(Vector2(Widgets.TAB_SIZE.x - 10.0, 3.0))
 	b.add_child(dot)
 	b.set_meta("dot", dot)
 	return b
@@ -553,8 +506,6 @@ func _present_slots() -> void:
 		hotspot.text = "%d %s" % [i + 1, String(slot["short"]).to_upper()]
 		if hotspot.get_meta("lit", not selected) != selected:
 			Widgets.world_label(hotspot, selected)                    # SUPPLY_CLARITY_PLAN.md Z5: ten sam szablon co konserwacja i zaopatrzenie
-		if world and hotspot.get_theme_font_size("font_size") != Widgets.LABEL_FONT:
-			hotspot.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)     # nad bronią w świecie — nakładka bez skali karty
 		(hotspot.get_node("NewDot") as Control).visible = bool(slot.get("new", false))      # C5: kropka „nowe” także na etykiecie gniazda nad bronią
 		_hotspots.append({"button": hotspot, "slot": slot["id"], "index": i})
 	_slot_rows.end()
@@ -565,6 +516,7 @@ func _make_hotspot() -> Button:
 	var b := _button("", Callable())
 	b.pressed.connect(func(): slot_selected.emit(String(b.get_meta("slot"))))
 	b.custom_minimum_size = Vector2(20, 18)
+	b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)     # nakładka bez skali karty
 	var dot := Widgets.NewDot.new()
 	dot.name = "NewDot"
 	dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -574,7 +526,7 @@ func _make_hotspot() -> Button:
 
 ## Znaczniki zmian przy etykiecie wybranego gniazda (C5; dane `chips` z bench_view): ciemne pola z ramką w kolorze oceny, jak etykiety.
 func _present_chips() -> void:
-	var chips: Array = _payload.get("chips", []) if world else []
+	var chips: Array = _payload.get("chips", [])
 	_chip_rows.begin()
 	_chips_want = not chips.is_empty()
 	_chips.visible = _chips_want
@@ -749,42 +701,17 @@ func _note(text: String, col: Color) -> void:
 	Widgets.Pen.tint(l, col)
 
 func _form(label: String, text: String, col: Color, was := "") -> Widgets.FormRow:
-	var row := _summary_rows.take(&"form", func() -> Widgets.FormRow: return Widgets.FormRow.new("", "")) as Widgets.FormRow
+	var row := _summary_rows.take(&"form", Widgets.new_form_row) as Widgets.FormRow
 	row.put(label, text, col, was)
 	return row
 
 ## Słupki porównania (BENCH_CLARITY_PLAN.md C3): najwyżej BARS zmian największych, znacznik = przed (teraz / fabryczna), wypełnienie = po
-## (po zamianie / twoja broń), zawsze „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) jako wpis tekstowy.
+## (po zamianie / twoja broń); resztę pokazuje [V].
 func _present_bars(bars: Array) -> void:
 	var legend: Array = _payload.get("legend", ["", ""])
-	var key := _summary_rows.take(&"legend", func() -> Label:
-		var l := Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
-		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		return l) as Label
-	key.text = "│ %s   ▬ %s   · %s" % [legend[0], legend[1], tr("longer = better")]
-	for c: Dictionary in bars.slice(0, BARS):
-		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
-		if bool(c.get("bool", false)):
-			_form(String(c["label"]), String(c["text"]), col)
-			continue
-		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-		var row := _summary_rows.take(&"bar", func() -> Widgets.CompareRow: return Widgets.CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)) as Widgets.CompareRow
-		row.put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
+	Widgets.compare_rows(_summary_rows, String(legend[0]), String(legend[1]), bars.slice(0, BARS))
 	if bars.size() > BARS:
 		(_summary_rows.take(&"more", _ink.bind("", 7)) as Label).text = tr("+%d more · %s all") % [bars.size() - BARS, Actions.text("menu_details")]
-
-## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
-static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
-	const TOP := 0.85
-	if lower:
-		var m := minf(a, b)
-		var fa := TOP if a <= 0.0001 else TOP * maxf(m, 0.0) / a
-		var fb := TOP if b <= 0.0001 else TOP * maxf(m, 0.0) / b
-		return Vector2(maxf(fa, 0.06), maxf(fb, 0.06))
-	var hi := maxf(a, b)
-	if hi <= 0.0001:
-		return Vector2(0.06, 0.06)
-	return Vector2(maxf(TOP * maxf(a, 0.0) / hi, 0.06), maxf(TOP * maxf(b, 0.0) / hi, 0.06))
 
 ## Wpisy karty jak dawniej: pełna tabela [V] albo podstawowe parametry broni bez części (stary wpis przekreślony przy zmianie).
 func _present_rows() -> void:
@@ -855,13 +782,9 @@ func _toggle_details() -> void:
 	_show_details = not _show_details
 	_present_summary()
 
-func _visibility() -> void:
-	stage.set_rendering(is_visible_in_tree() and not world)
-	if not is_visible_in_tree():
-		_scroll_fraction = 0.0
-
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
+		_scroll_fraction = 0.0
 		return
 	var scroll := Input.get_axis("menu_scroll_up", "menu_scroll_down")
 	if absf(scroll) > 0.15:
@@ -871,37 +794,7 @@ func _process(delta: float) -> void:
 		_scroll_fraction -= step
 	else:
 		_scroll_fraction = 0.0
-	if world:
-		_world_hotspots()
-		return
-	var lines: Array = []
-	var lanes: Array = [[], []]
-	for item in _hotspots:
-		var b: Button = item["button"]
-		var anchor: Vector2 = stage.slot_screen_position(String(item["slot"]))
-		b.visible = anchor.is_finite() and stage.size.x > 0
-		if not b.visible:
-			continue
-		var lower: bool = String(item["slot"]) in ["feed", "special", "head"]
-		lanes[1 if lower else 0].append({"button": b, "anchor": anchor})
-	for lane in 2:
-		lanes[lane].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["anchor"] as Vector2).x < (b["anchor"] as Vector2).x)
-		var previous := -24.0
-		for item in lanes[lane]:
-			var anchor: Vector2 = item["anchor"]
-			var b: Button = item["button"]
-			var x := clampf(maxf(anchor.x - 10.0, previous + 24.0), 2.0, stage.size.x - 22.0)
-			b.position = Vector2(x, 5.0 if lane == 0 else stage.size.y - 24.0)
-			previous = x
-		for i in range(lanes[lane].size() - 2, -1, -1):
-			var b: Button = lanes[lane][i]["button"]
-			var next: Button = lanes[lane][i + 1]["button"]
-			b.position.x = minf(b.position.x, next.position.x - 24.0)
-		for item in lanes[lane]:
-			var b: Button = item["button"]
-			lines.append([item["anchor"], b.position + Vector2(10, 9)])
-	_overlay.lines = lines
-	_overlay.queue_redraw()
+	_world_hotspots()
 
 ## Etykiety gniazd nad bronią w imadle (B1): rząd nad bronią i rząd pod nią (magazynek, mechanizm), z linią do gniazda; etykiety nie
 ## nachodzą na siebie, nie wychodzą poza nakładkę.

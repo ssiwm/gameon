@@ -92,7 +92,7 @@ func _open(mode: String, key: String) -> void:
 		_pick(key)
 
 func _pick(key: String) -> void:
-	_ui._select(_ui.LIST.find(_weapons.index_of(key)))
+	_ui._v_bench._select(_ui.LIST.find(_weapons.index_of(key)))
 
 ## Broń w imadle ławy („” — żadna) i czy ma część `part`.
 func _vise() -> String:
@@ -148,7 +148,7 @@ func _host() -> void:
 	# stół konserwacji: długie czyszczenie, koniec wyznacza kolega
 	_prof.cond["m83"] = 40.0
 	await _open("service", "m83")
-	_ui._start_clean(_weapons.M83)
+	_ui._v_service._start_clean(_weapons.M83)
 	_ui._clean_total = 40.0
 	_ui._v_service._send_act()
 	_check(await _until(func() -> bool: return _cradle() == "m83" and _stripped()), "host: czyści M-83")
@@ -159,7 +159,7 @@ func _host() -> void:
 	await _open("lathe", "")
 	_ui._set_grind(true)
 	_pick("maczeta")
-	_ui._start_clean(_weapons.MACZETA)
+	_ui._v_service._start_clean(_weapons.MACZETA)
 	_ui._clean_total = 120.0
 	_check(await _until(func() -> bool: return _wheel() == "maczeta"), "host: ostrzy maczetę")
 	_ack(5)
@@ -214,9 +214,9 @@ func _client() -> void:
 	_pick("kilof")
 	var lathe = _tables["lathe"]
 	_check(await _until(func() -> bool: return lathe.strip != null and lathe.strip.key == "kilof") and _wheel() == "maczeta", "klient wybrał kilof: jego widok z bliska gotowy, przy tarczy dalej host („%s”)" % _wheel())
-	_ui._start_clean(_weapons.KILOF)
+	_ui._v_service._start_clean(_weapons.KILOF)
 	_check(await _until(func() -> bool: return _wheel() == "kilof" and lathe.strip != null and lathe.strip.mode == "clean"), "klient ostrzy: jego kilof w widoku z bliska („%s”)" % _wheel())
-	_ui._stop_clean()
+	_ui._v_service._stop_clean()
 	_check(await _until(func() -> bool: return _wheel() == "maczeta" and lathe.grind_blade.visible), "klient skończył: znowu ostrze hosta przy tarczy („%s”)" % _wheel())
 	_ui.close()
 	_ack(5)

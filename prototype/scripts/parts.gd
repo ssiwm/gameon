@@ -28,7 +28,7 @@ const SLOT_LABELS := {"srut8:stock": "Carrier"}
 ## Najdłuższa nazwa w węźle teczki ROZWÓJ (pole `short`, po angielsku i po polsku).
 const SHORT_MAX := 16
 
-## klucz broni → części (kolejność w gnieździe = kolejność na liście; pierwsza odblokowana montuje się sama)
+## klucz broni → części (kolejność w gnieździe = kolejność na liście)
 const PARTS := {
 	"m83": [
 		{"id": "m83_rpk40", "slot": "feed", "tier": 1, "cost": 60, "name": "RPK magazine",

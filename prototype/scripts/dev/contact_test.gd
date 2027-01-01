@@ -137,12 +137,12 @@ func _stations() -> void:
 				await _orders(STATIONS[mode])
 			"locker":
 				for i in 8:
-					ui._select_perk(i)
+					ui._v_locker._select_perk(i)
 					await _frames(2)
 				ui._set_page(3)
 				await _frames(20)
 				for i in 6:
-					ui._select_look(i)
+					ui._v_locker._select_look(i)
 					await _frames(20)
 		if ui.is_open():
 			ui.close()
@@ -153,8 +153,8 @@ func _stations() -> void:
 	await _cabinets()
 
 func _supply(ui: Node) -> void:
-	for i in (ui._sup_list() as Array).size():
-		ui._select_supply(i)
+	for i in (ui._v_supply._sup_list() as Array).size():
+		ui._v_supply._select_supply(i)
 		await _frames(6)
 
 ## Partie w robocie i gotowe do odebrania, po trzy naraz.
@@ -181,9 +181,9 @@ func _care(ui: Node, mode: String) -> void:
 			Scrap.lathe.append(id)
 		Scrap.changed.emit()
 		await _frames(10)
-	for i in (ui._arms_list() as Array).size():
+	for i in (ui._v_bench._arms_list() as Array).size():
 		var w := int(ui.LIST[i])
-		ui._select(i)
+		ui._v_bench._select(i)
 		await _frames(12)
 		ui._strip_look(true)
 		await _frames(20)
@@ -191,11 +191,11 @@ func _care(ui: Node, mode: String) -> void:
 		await _frames(6)
 		if mode == "service" and Weapons.def(w).is_melee():
 			continue
-		ui._start_clean(w)
+		ui._v_service._start_clean(w)
 		for f in 4:
-			ui.tick_clean(ui._clean_total * 0.24)
+			ui._v_service.tick_clean(ui._clean_total * 0.24)
 			await _frames(8)
-		ui._stop_clean()
+		ui._v_service._stop_clean()
 		await _frames(6)
 
 func _lab_ids() -> Array:
@@ -203,11 +203,11 @@ func _lab_ids() -> Array:
 
 ## Laboratorium: część pod kursorem (przygaszona), badania na tacy, geoda.
 func _lab(ui: Node) -> void:
-	for i in (ui._arms_list() as Array).size():
-		ui._select(i)
+	for i in (ui._v_bench._arms_list() as Array).size():
+		ui._v_bench._select(i)
 		await _frames(6)
 		for s in 6:
-			ui._move_opt(1)
+			ui._v_bench._move_opt(1)
 			await _frames(5)
 	var ids := _lab_ids()
 	for i in range(0, ids.size(), Scrap.LAB_SLOTS):
@@ -252,13 +252,13 @@ func _cabinet_guns() -> Array:
 	return get_tree().get_nodes_in_group("pickups").filter(func(it: Node) -> bool: return it.get("kind") == "weapon" and not it.is_queued_for_deletion())
 
 func _bench(ui: Node) -> void:
-	for i in (ui._arms_list() as Array).size():
-		ui._select(i)
+	for i in (ui._v_bench._arms_list() as Array).size():
+		ui._v_bench._select(i)
 		await _frames(12)
 		for s in 6:
-			ui._move_slot(1)
+			ui._v_bench._move_slot(1)
 			await _frames(3)
-			ui._move_opt(1)
+			ui._v_bench._move_opt(1)
 			await _frames(6)
 	ui._inspect()
 	await _frames(30)
@@ -274,9 +274,9 @@ func _bench(ui: Node) -> void:
 
 ## Montaż części w imadle: narzędzia, filc i część w dłoniach (mount_table.gd) stoją tylko w jego trakcie.
 func _mount(ui: Node, i: int) -> void:
-	ui._select(i)
+	ui._v_bench._select(i)
 	await _frames(12)
-	var ops: Array = ui._options(ui.LIST[i])
+	var ops: Array = ui._v_bench._options(ui.LIST[i])
 	var n := 0
 	for k in ops.size():
 		var id := String(ops[k]["id"])

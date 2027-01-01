@@ -3113,7 +3113,7 @@ def build_ui() -> None:
 
 
 # ============================================================ WARSZTAT (WORKSHOP_HANDS_PLAN.md I7)
-# Praca przy stole w Kryjówce: rozbiórka i składanie broni (gun_stage.gd `foley`), czyszczenie (wycior, szczotka, szmatka, olej),
+# Praca przy stole w Kryjówce: rozbiórka i składanie broni (clean_job.gd, mount_job.gd, strip_job.gd), czyszczenie (wycior, szczotka, szmatka, olej),
 # montaż (gwint, dźwignia szyny, wybijak) i szafka osobista (drzwi, rzep naszywki, wieszak — I6). Synteza to wersja publiczna;
 # wersje z nagrań (odsłuch 2026-12-01: wszystkie kandydatki przyjęte) piecze bake_hybrid.workshop(). Bez pogłosu — dokłada go silnik.
 WS_LUFS = {"strip_click": -22.0, "clean_brush": -27.0, "clean_rod": -28.0, "clean_rag": -30.0, "oil_drip": -30.0, "thread_turn": -24.0,

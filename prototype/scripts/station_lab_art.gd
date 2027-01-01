@@ -1,14 +1,11 @@
 extends RefCounted
-## Pracownia i tokarka (STATION_CARDS_PLAN.md E4, §6 ST-05 / ST-06): tablica korkowa z łańcuchem LAB_STEPS i czerwoną nicią, akta Obiektu 86
-## z zaczernieniami (słoje z preparatami stoją od LAB_CLARITY_PLAN.md P3 w świecie — station_state3d.gd), wydruk z drukarki (`PRINTOUT`, perforacja), rysunek części z tabliczką rysunkową cyrylicą, zlecenie na szpikulcu
-## i szlifierka z iskrami w trakcie ostrzenia. Tylko prezentacja (workshop_ui.gd wypełnia dane).
+## Pracownia i tokarka (STATION_CARDS_PLAN.md E4, §6 ST-05 / ST-06): tablica korkowa z łańcuchem LAB_STEPS i czerwoną nicią, linijka akt
+## Obiektu 86 z zaczernieniami, rysunek części z tabliczką rysunkową cyrylicą. Słoje z preparatami stoją od LAB_CLARITY_PLAN.md P3 w świecie
+## (station_state3d.gd). Tylko prezentacja (lab_view.gd wypełnia dane).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const NotePalette := preload("res://scripts/note_palette.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
-
-static func printout() -> Dictionary:
-	return NotePalette.palette(NotePalette.Note.PRINTOUT)
 
 ## Tablica korkowa z kartkami kroków (przypięte pinezką, połączone czerwoną nicią). `steps` — [tytuł, podpis], `step` — bieżący,
 ## `busy` — bieżący w toku. Zrobione z ✓, bieżący w świetle lampy. Tytuł i podpis kartki w StationKit.CARD_MIN_PT (STATION_UX_PLAN.md S0;
@@ -74,81 +71,29 @@ class Redacted extends Control:
 				draw_rect(Rect2(x + 2.0, 1.0, 46.0, 13.0), Color(0.03, 0.02, 0.02, 0.92))
 				x += 50.0
 
-## Wydruk z drukarki (`PRINTOUT`): ciemnozielony papier z perforacją po bokach. Styl panelu + nakładka z dziurkami.
-static func printout_box() -> StyleBoxFlat:
-	var p: Dictionary = NotePalette.palette(NotePalette.Note.PRINTOUT)
-	var b := StyleBoxFlat.new()
-	b.bg_color = p["bg"]
-	b.border_color = p["edge"]
-	b.set_border_width_all(1)
-	b.content_margin_left = 18
-	b.content_margin_right = 18
-	b.content_margin_top = 8
-	b.content_margin_bottom = 8
-	return b
-
-class Perforation extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		# nakładka leży w polu treści panelu — dziurki rysujemy na marginesach (content_margin 18 px po bokach)
-		var y := 4.0
-		while y < size.y:
-			draw_circle(Vector2(-11.0, y), 2.4, Color(0, 0, 0, 0.7))
-			draw_circle(Vector2(size.x + 11.0, y), 2.4, Color(0, 0, 0, 0.7))
-			y += 14.0
-		draw_line(Vector2(-5.0, -8.0), Vector2(-5.0, size.y + 8.0), Color(1, 1, 1, 0.05), 1.0)
-		draw_line(Vector2(size.x + 5.0, -8.0), Vector2(size.x + 5.0, size.y + 8.0), Color(1, 1, 1, 0.05), 1.0)
-
-## Rysunek części dla tokarki (wydruk z pracowni): jeden szablon dla wszystkich części — obrys wg gniazda (soczewka, ogniwo, cewka,
-## reszta — korpus z otworami), linia osiowa, wymiary i tabliczka rysunkowa (laboratorium Obiektu 86 — cyrylica).
+## Rysunek części tuszem na karcie zlecenia tokarki (LATHE_CLARITY_PLAN.md D3): jeden szablon dla wszystkich części — obrys wg gniazda
+## (soczewka, ogniwo, cewka, reszta — korpus z otworami), linia osiowa, wymiary, a na prawo tabliczka rysunkowa (laboratorium Obiektu 86 —
+## cyrylica). Tylko dla części ze schematem (lab_view.gd `dress`).
 class Blueprint extends Control:
 	const TB := Vector2(214, 59)                         ## tabliczka rysunkowa: trzy wiersze fontu StationKit.CARD_MIN_PT (S0)
 	var slot := ""
 	var title := ""
 	var line2 := ""
 	var dims := Vector2(42, 18)
-	var has_schematic := true
-	## Tusz na karcie zlecenia tokarki (LATHE_CLARITY_PLAN.md D3): bez arkusza wydruku i perforacji, niższy; rysunek na lewo od tabliczki
-	## rysunkowej (L9 — tytuł części nachodził na liczbę wymiaru). Bez schematu — sam blady zarys części, bez wymiarów; od S3.3 (STATION_UX_PLAN.md)
-	## karta tokarki chowa wtedy cały rysunek (lab_view.gd `_dress_lab_lathe`), a brak schematu mówi wiersz części.
-	var paper := false
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 206)
-	func set_paper(on: bool) -> void:
-		if paper == on:
-			return
-		paper = on
-		custom_minimum_size.y = 104.0 if on else 206.0
-		queue_redraw()
+		custom_minimum_size = Vector2(0, 104)
 	func _draw() -> void:
-		var p: Dictionary = NotePalette.palette(NotePalette.Note.PRINTOUT)
-		var ink: Color = UiTheme.INK if paper else p["ink"]
-		var dim: Color = UiTheme.INK_MUTED if paper else p["dim"]
+		var ink := UiTheme.INK
+		var dim := UiTheme.INK_MUTED
 		var mono := UiTheme.mono_font()
 		var frame := Rect2(Vector2(2, 4), size - Vector2(4, 8))
-		if not paper:
-			draw_rect(Rect2(Vector2.ZERO, size), p["bg"])                    # własny arkusz wydruku (zielony na ciemnym), z perforacją
-			draw_rect(Rect2(Vector2.ZERO, size), p["edge"], false, 1.0)
-			var hy := 8.0
-			while hy < size.y - 4.0:
-				draw_circle(Vector2(6.0, hy), 2.2, Color(0, 0, 0, 0.7))
-				draw_circle(Vector2(size.x - 6.0, hy), 2.2, Color(0, 0, 0, 0.7))
-				hy += 14.0
-			frame = Rect2(Vector2(16, 6), size - Vector2(32, 12))
 		_dotted_rect(frame, Color(dim, 0.8))
-		if not has_schematic and not paper:
-			draw_string(mono, Vector2(frame.position.x, frame.get_center().y), tr("NO SCHEMATIC — RESEARCH IT AT THE LAB"), HORIZONTAL_ALIGNMENT_CENTER, frame.size.x, StationKit.CARD_MIN_PT, dim)
-			return
 		var tb := Rect2(frame.end - Vector2(TB.x + 4.0, TB.y + 4.0), TB)
-		# rysunek: na papierze w polu na lewo od tabliczki (L9), na wydruku jak dawniej
-		var area := Rect2(frame.position, Vector2(tb.position.x - frame.position.x - 8.0, frame.size.y)) if paper else frame
-		var c := Vector2(area.position.x + area.size.x * (0.34 if paper else 0.3), area.position.y + area.size.y * 0.4)
-		var hh := area.size.y * (0.25 if paper else 0.27)
+		var area := Rect2(frame.position, Vector2(tb.position.x - frame.position.x - 8.0, frame.size.y))      # na lewo od tabliczki (L9: tytuł nachodził na wymiar)
+		var c := Vector2(area.position.x + area.size.x * 0.34, area.position.y + area.size.y * 0.4)
+		var hh := area.size.y * 0.25
 		var hw := hh * dims.y / maxf(1.0, dims.x)
-		if not has_schematic:
-			ink = Color(dim, 0.45)                                     # bez schematu: blady zarys, bez wymiarów
 		_dash_line(Vector2(c.x - hw * 3.0, c.y), Vector2(c.x + hw * 3.0, c.y), Color(dim, 0.8))          # linia osiowa
 		_dash_line(Vector2(c.x, c.y - hh * 1.2), Vector2(c.x, c.y + hh * 1.2), Color(dim, 0.5))
 		match slot:
@@ -165,9 +110,6 @@ class Blueprint extends Control:
 			_:
 				_outline(PackedVector2Array([c + Vector2(-hw, -hh), c + Vector2(hw, -hh), c + Vector2(hw, hh), c + Vector2(-hw, hh), c + Vector2(-hw, -hh)]), ink)
 				draw_arc(c, hw * 0.3, 0, TAU, 16, ink, 1.0, true)
-		if not has_schematic:
-			_title_block(tb, Color(dim, 0.6), dim, mono)
-			return
 		# wymiary: średnica / wysokość po prawej, szerokość pod spodem
 		var xr := c.x + hw + 26.0
 		draw_line(Vector2(xr, c.y - hh), Vector2(xr, c.y + hh), ink, 1.0)

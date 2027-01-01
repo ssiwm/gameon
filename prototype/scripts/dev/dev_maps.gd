@@ -171,9 +171,8 @@ func _gen_test() -> void:
 	var wui := get_tree().get_first_node_in_group("workshop_ui")
 	wui.open()
 	await get_tree().create_timer(0.3).timeout
-	var tiles: Array = wui._tiles
-	(tiles[3] as Button).pressed.emit()
-	var opened_ok: bool = wui.is_open() and tiles.size() == 12 and wui._sel == 3 and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+	wui._v_bench._select(3)
+	var opened_ok: bool = wui.is_open() and wui.LIST.size() == 12 and wui._sel == 3 and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
 	var bench_tabs: Array = wui._page_btns.filter(func(b: Button) -> bool: return b.visible).map(func(b: Button) -> String: return b.text)
 	var tab_ev := InputEventKey.new()
 	tab_ev.physical_keycode = KEY_TAB
@@ -256,12 +255,12 @@ func _gen_test() -> void:
 	var perk_tiles_n: int = wui._perk_tiles.size()
 	wui._perk_sel = 3                                                  # Smith
 	wui._perk_slot = 0
-	wui._act_perk()
+	wui._v_locker._act_perk()
 	var perk_on: bool = Profile.equipped[0] == "smith"
-	wui._act_perk()
+	wui._v_locker._act_perk()
 	var perk_off: bool = Profile.equipped[0] == ""
 	wui._perk_sel = 7                                                  # Veteran (L6) przy L4
-	wui._act_perk()
+	wui._v_locker._act_perk()
 	var perk_locked: bool = not Profile.equipped.has("veteran")
 	wui._input(tab_ev)
 	var tab_to_look: bool = wui._page == 3                              # 2 → 3 (LOOK)
@@ -314,7 +313,7 @@ func _gen_test() -> void:
 	check.call("zestawy: zapis i montaż zestawu 1 (%s), zestaw 2 bez bębna, którego drużyna nie ma — pominięty %d, zasilanie zostaje (%s), wylot fabryczny" % [str(set0_ok), sk1, Profile.fitted("m83", "feed")],
 		set0_ok and sk1 == 1 and Profile.fitted("m83", "feed") == "" and Profile.fitted("m83", "muzzle") == "" and Profile.preset("m83", 2).is_empty())
 	wui.open("bench")
-	var pops: Array = wui._options(Weapons.M83)
+	var pops: Array = wui._v_bench._options(Weapons.M83)
 	wui._sel = 0
 	wui._opt = pops.find({"slot": "preset", "id": "2"})
 	wui._refresh()
