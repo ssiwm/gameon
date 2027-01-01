@@ -6,7 +6,10 @@ extends SceneTree
 ##  2. środek wnętrza dłoni leży na wierzchu drążka: odległość od osi drążka = promień + grubość dłoni ± 3 cm, w jego długości;
 ##  3. dłonie po dwóch stronach postaci (rozstaw ≥ 0,25 m), bez krzyżowania rąk;
 ##  4. ciało pracuje z drążkiem: biodra niżej i tułów bardziej pochylony w dolnym położeniu niż w górnym (różnica ≥ 5 cm i ≥ 10°);
-##  5. broń schowana, a po puszczeniu (pump = 0) dłonie wracają z drążka w ≤ 0,3 s.
+##  5. po puszczeniu (pump = 0) dłonie wracają z drążka w ≤ 0,3 s;
+##  6. broń z rąk (GUNS) widać przez cały czas dokładnie raz: przy rączce wisi na plecach (z taśmami) albo tkwi w kaburze, idzie tam i wraca do dłoni
+##     bez przeskoku (GUN_STEP). Strzał i cios w chwili puszczenia rączki mają ją od razu w dłoniach, a wylot na linii pocisku (MUZZLE_PX). Kto
+##     padł przy rączce, ma ją na plecach, aż wstanie.
 ## Pasażer (E4): `ride_lean` ±5° pochyla tułów w tę stronę (60–130% kąta), a szarpnięcie przy dojeździe (`lurch`) rzuca tułów do przodu
 ## (biodra → szyja ≥ 4°) i wysuwa przednią stopę (≥ 7 cm); po 1,5 s sprężyna jest wygaszona, a stopa na miejscu.
 ## Model mężczyzny i kobiety (inny zasięg rąk).
@@ -15,6 +18,9 @@ const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 const MODELS := ["male_scav", "female_scav"]
 const V := 115.0                             ## px/s: prędkość przelotowa (jeden człowiek bez bota, SOLO_POWER)
+const GUNS := ["m83", "p64", "kilof"]
+const GUN_STEP := 0.15                       ## m na klatkę: koniec broni długiej w drodze z rąk na plecy i z powrotem, najszybciej ok. 0,12
+const MUZZLE_PX := 1.5                       ## px: wylot od linii pocisku
 var _c: Node2D
 var _fail := 0
 var _model := ""
@@ -56,6 +62,9 @@ func _process(_d: float) -> bool:
 				_run(side, dz)
 		for face in [1.0, -1.0]:
 			_run_rider(face)
+		for gun: String in GUNS:
+			for end in ["puszcza rączkę", "puszcza i uderza" if gun == "kilof" else "puszcza i strzela", "pada przy rączce"]:
+				_run_gun(gun, end)
 		_c.queue_free()
 	print("[PUMP-POSE] %s (%d błędów)" % ["PASS" if _fail == 0 else "FAIL", _fail])
 	quit(1 if _fail > 0 else 0)
@@ -104,6 +113,74 @@ func _run_rider(face: float) -> void:
 	var foot_back := absf(_c._gp(_c._b[front + "Foot"]).origin.x - float(f0[front]))
 	check("%s: po szarpnięciu postać wraca (sprężyna wygaszona, tułów %.1f°, stopa %.3f m)" % [tag, back, foot_back], not _c.hit_active() and back <= 3.0 and foot_back <= 0.02)
 
+## Ile egzemplarzy broni `key` widać na postaci.
+func _seen(key: String) -> int:
+	var n := 0
+	for g in [[_c._gun_key, _c._gun], [_c._stowed_key, _c._stowed], ["p64", _c._sidearm], [_c._tool_key, _c._tool]]:
+		n += int(g[0] == key and g[1] != null and g[1].visible)
+	return n
+
+## Końce broni z rąk, gdy ją widać: w układzie postaci i w układzie plecaka.
+func _gun_ends() -> Array:
+	if not _c._gun.visible:
+		return []
+	var pack: Array = _c._pack_frame()
+	var xf: Transform3D = _c._gun.transform
+	var out := []
+	for frame in [Transform3D.IDENTITY, Transform3D(pack[1], pack[0]).affine_inverse()]:
+		out.append([frame * xf * _c._gun_box.position, frame * xf * _c._gun_box.end])
+	return out
+
+## Gracz z bronią `gun` w rękach pompuje i kończy tak, jak mówi `end`. Przeskok widać w obu układach: w dłoniach broń stoi, gdy tułów się prostuje,
+## a na plecach pochyla się i pada razem z nim.
+func _run_gun(gun: String, end: String) -> void:
+	_c.set_gun(gun)
+	_c.set_back_tool("kilof")
+	_c.set_sidearm(0, 0)
+	_c.pump = 0.0
+	_idle(-1.0, 40)
+	_c.gun_slung = true                                           # jak weapon_view.gd: przy dźwigni żadna broń nie leży na stole
+	_c.pump = 1.0
+	var bad := ""
+	var step := 0.0
+	var was := []
+	var fell := end == "pada przy rączce"
+	var shot := end == "puszcza i strzela"
+	var hit := end == "puszcza i uderza"
+	for i in 220:
+		var at_lever := i < 60
+		var down := fell and i >= 60 and i < 130
+		if i == 60:
+			_c.pump = 0.0
+			if shot:
+				_c.shot_fired()
+		_c.fire_t = (i - 60) * DT if shot and i >= 60 else -1.0
+		_c.swing_t = (i - 60) / 30.0 if hit and i >= 60 and i <= 90 else -1.0
+		_c.pump_hand = _handle(1, V * DT * i)
+		_c.update(DT, "down" if down else "idle", -1.0, Vector2.LEFT, 0.0, not at_lever)
+		var at := _gun_ends()
+		if not at.is_empty() and not was.is_empty() and not (i >= 60 and i <= 92 and hit) and not (i == 60 and shot):
+			step = maxf(step, minf(maxf(at[0][0].distance_to(was[0][0]), at[0][1].distance_to(was[0][1])), maxf(at[1][0].distance_to(was[1][0]), at[1][1].distance_to(was[1][1]))))
+		was = at
+		if bad == "" and _seen(gun) != 1:
+			bad = "; źle: klatka %d — broni widać %d" % [i, _seen(gun)]
+		if bad == "" and ((i >= 30 and at_lever) or (down and i >= 90)) and (_c._in_hands(gun) != (gun == "m83") or _c._gun_away < 1.0):
+			bad = "; źle: klatka %d — broń nie jest odłożona" % i
+		if bad == "" and i == 59 and gun == "m83" and not (_c._gun.get_node("Lash") as Node3D).visible:
+			bad = "; źle: broń na plecach bez taśm"
+		if i == 60 and (shot or hit) and bad == "":
+			var line: Array = _c.aim_points(Vector2.LEFT, -1.0, false, gun)
+			var off: float = (_c.muzzle_px as Vector2).distance_to(line[1]) if shot else 0.0
+			if off > MUZZLE_PX or not _c._gun.visible or not _c._gun.transform.is_equal_approx(_c._gun_hold_xf):
+				bad = "; źle: broń poza dłońmi%s" % (" (wylot %.1f px od linii pocisku)" % off if shot else "")
+	if bad == "" and not (_c._gun.visible and _c._gun.transform.is_equal_approx(_c._gun_hold_xf)):
+		bad = "; źle: broń nie wróciła do dłoni"
+	check("%s: %s, gracz %s — broń widać raz (najszybszy krok %.2f m)%s" % [_model, gun, end, step, bad], bad == "" and step <= GUN_STEP)
+	_c.fire_t = -1.0
+	_c.gun_slung = false
+	_c.set_gun("m83")
+	_idle(1.0, 40)
+
 func _run(side: int, dz: float) -> void:
 	var face := -float(side)                                      # przodem do przegubu
 	var tag := "%s, rączka %s, %s" % [_model, "wschodnia (zwrot w lewo)" if side > 0 else "zachodnia (zwrot w prawo)", "sam" if dz == 0.0 else "drugi w głąb %.2f m" % dz]
@@ -122,7 +199,6 @@ func _run(side: int, dz: float) -> void:
 	var lean_lo := 0.0
 	var h_hi := -INF
 	var h_lo := INF
-	var gun_seen := false
 	_c.pump = 1.0
 	_c.pump_z = dz
 	var t := 0.0
@@ -165,14 +241,11 @@ func _run(side: int, dz: float) -> void:
 			h_lo = _c.pump_hand.y
 			hip_lo = hip
 			lean_lo = lean
-		if _c._gun != null and (_c._gun as Node3D).visible:
-			gun_seen = true
 	check("%s: nadgarstki na celu przez 3 suwy (błąd %.3f m)" % [tag, wrist_err], wrist_err <= 0.03)
 	check("%s: wnętrze dłoni na wierzchu drążka (błąd %.3f m, poza drążkiem %.2f m)" % [tag, palm_err, maxf(along_bad, 0.0)], palm_err <= 0.03 and along_bad <= 0.0)
 	check("%s: dłonie po dwóch stronach (rozstaw %.2f m)" % [tag, spread_min], spread_min >= 0.25 and spread_min < 0.6)
 	check("%s: ciało za drążkiem — biodra %.2f m niżej, tułów %.0f° bardziej pochylony w dole (drążek %.2f–%.2f m)" % [tag, hip_hi - hip_lo, lean_lo - lean_hi, h_lo, h_hi],
 		hip_hi - hip_lo >= 0.05 and lean_lo - lean_hi >= 10.0)
-	check("%s: broń schowana przy pompowaniu" % tag, not gun_seen)
 	# puszczenie: dłonie schodzą z drążka
 	_c.pump = 0.0
 	var off_t := -1.0

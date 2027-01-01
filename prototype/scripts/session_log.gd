@@ -60,7 +60,8 @@ extends RefCounted
 ##   xp             who, mission (XP za wynik misji), rows (etykiety bonusów), xp (łącznie w profilu po misji), level — po udanej misji,
 ##                  raport właściciela profilu (u klienta przez RPC do hosta); pisany po mission_end (PROGRESSION_PLAN.md P0.1)
 ##   hub_buy        clock, who, kind (weapon / part / supply / order / research / machining / service), id, cost, ok, reason, bank (po operacji)
-##                  — rozstrzygnięta operacja warsztatu na serwerze, także w kryjówce, poza misją (P0.4); bez odmów „station” i „repeat”
+##                  — rozstrzygnięta operacja warsztatu na serwerze, także w kryjówce, poza misją (P0.4); bez odmów „station” i „repeat”;
+##                  reason „lost” (od 1.7.1149): gość rozłączył się, zanim potwierdził wymienioną część, a złom wrócił do drużyny
 ##   hub_enter      clock, map, humans, bots — drużyna weszła do kryjówki (od 1.7.531, plan układu kryjówki E0); dalej wiersze kryjówki mają
 ##                  `s` = sekundy od tego wejścia
 ##   hub_pos        s, p: lista graczy [{who, bot, pos}] — próbka co HUB_POS_EVERY s w kryjówce (mapa cieplna, postoje przy stanowiskach)

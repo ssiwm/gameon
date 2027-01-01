@@ -135,9 +135,9 @@ jobs:
           grep -a -q "\[NOBOT-TEST\] ==== PASS" nobot.log
           godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30 2>&1 | tee nobot_hub.log
           grep -a -q "\[NOBOT-TEST\] ==== PASS" nobot_hub.log
-      - name: Jazda drezyną — rytm dźwigni i kół, miejsce przy rączce (--ridetest)
+      - name: Jazda drezyną — rytm dźwigni i kół, miejsce przy rączce, broń na plecach (--ridetest)
         run: |
-          godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100 2>&1 | tee ridetest.log
+          godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --char3dheadless --autoquit=100 2>&1 | tee ridetest.log
           grep -a -q "\[RIDE-TEST\] PASS (0 błędów)" ridetest.log
           ! grep -a "SCRIPT ERROR" ridetest.log
       - name: Strzelnica FPP, wejście pod czernią, żaden shader tunelu spoza rozgrzewki (--rangetest --pipeguard)
@@ -879,6 +879,11 @@ jobs:
           if grep -a -E "SCRIPT ERROR|Parse Error" workshop.log; then exit 1; fi
           grep -a -E "\[WORKSHOP-TEST\] ==== .*błędów: 0" workshop.log
           grep -h '"ev":"hub_buy"' "$RUNNER_TEMP"/workshop-sessions/*.jsonl | grep '"kind":"weapon"' | grep '"ok":true'
+      - name: Wymiana części u gościa, gdy jego gra ginie w trakcie (test_service_net.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_service_net.gd -- --host --nobot --mission=z1_hub --port=24967 --autoquit=400 2>&1 | tee service_net.log
+          grep -a "^\[SERVICE-NET\] PASS$" service_net.log
+          ! grep -aE "SCRIPT ERROR|Parse Error" service_net.log
       - name: Bronie i sieć (test_weapons.sh)
         run: bash prototype/tools/test_weapons.sh
       - name: Gabloty — zamiana, amunicja, blokady i dołączenie ENet

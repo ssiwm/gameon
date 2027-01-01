@@ -574,7 +574,7 @@ var _gun_hold_xf := Transform3D.IDENTITY     ## ostatnie położenie broni w dł
 const NOD_SPEED := 240.0                     ## °/s: najszybszy ruch głowy do przeładowania i z powrotem
 var _nod := Vector3.ZERO                     ## °: pochylenie szyi, głowy i zwrot głowy do przeładowywanej broni
 var _gun_away := 0.0                         ## 0..1 broń z dłoni na plecach, gdy obie ręce są zajęte
-var _slung_w := 0.0                          ## 0..1 to samo przy stanowisku warsztatu (`gun_slung`)
+var _slung_w := 0.0                          ## 0..1 to samo przy stanowisku warsztatu i przy dźwigni drezyny (`gun_slung`)
 var _over_w := 0.0                           ## 0..1 broń z dłoni leży na plecach na wierzchu drugiej; 0 — prosto na plecaku
 var _hand_prop: Node3D                       ## rekwizyt akcji (char_props.gd): w dłoniach i na ziemi obok postaci
 var _hand_prop_key := ""
@@ -906,6 +906,8 @@ var work_lean := 0.0                         ## ° pochylenia tułowia nad blate
 var work_z := 0.0                            ## m: o ile postać podchodzi w głąb, ku stołowi (cel)
 var work_z_m := 0.0                          ## m: bieżące przesunięcie w głąb (czyta view3d.gd, jak mantle_z)
 var _work_w := 0.0                           ## 0..1 — bieżący udział pozy pracy
+var waits := false                           ## czeka przy stanowisku na swoją kolej: stoi prosto (`_ground_hips`)
+var _calm_w := 0.0                           ## 0..1 — bieżący udział postawy czekającego
 var _care_w := 0.0                           ## 0..1 — klęczenie przy leżącym (`CARE_KINDS`)
 var _care_up_w := 0.0                        ## 0..1 — opatrywany stoi: ratownik klęka przed nim
 const CARE_KINDS := ["heal_ally", "revive", "defib"]
@@ -930,8 +932,9 @@ const CALM_KNEE := 5.0                       ## ° zgięcia kolan, gdy gracz cze
 const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
 const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
 ## Pompowanie drezyny (HANDCAR_RIDE_PLAN.md E2): obie dłonie nachwytem na poprzecznym drążku rączki dźwigni, tułów i kolana idą za drążkiem
-## (w dole pochylenie i ugięcie, w górze wyprost), tułów przodem do dźwigni, broń schowana (`armed = false` z player.gd). Nakładka na postój
-## jak praca przy stole; drążek co klatkę z handcar.gd `handle_rel` (kąt dźwigni to funkcja drogi, więc u każdego gracza ten sam).
+## (w dole pochylenie i ugięcie, w górze wyprost), tułów przodem do dźwigni, broń na plecach albo w kaburze (`armed = false` z player.gd).
+## Nakładka na postój jak praca przy stole; drążek co klatkę z handcar.gd `handle_rel` (kąt dźwigni to funkcja drogi, więc u każdego gracza
+## ten sam).
 var pump := 0.0                              ## 0..1 — cel: pompuje
 var pump_hand := Vector2.ZERO                ## m: środek drążka względem stóp: x wzdłuż toru (oś świata), y w górę
 var pump_z := 0.0                            ## m: miejsce w głąb przy rączce (+ ku kamerze); drążek leży na osi toru, w głębi z = 0 postaci bez przesunięcia
@@ -3566,13 +3569,15 @@ func _place_stowed_gun() -> void:
 	_show_lash(_stowed, _swing.is_empty() or float(_swing["k"]) >= 1.0)
 	_swing = {}
 
-## Broń z dłoni, gdy obie ręce robią co innego (podkładanie, opatrunek, barykada, stanowisko warsztatu): z wagą `_gun_away` przechodzi na
-## plecy, a pistolet do kabury, i wraca do dłoni tą samą drogą. Druga broń długa z pleców może w tym czasie trafić na stół stanowiska albo
-## z niego wrócić: ta z wierzchu przekłada się wtedy płynnie.
+## Broń z dłoni, gdy obie ręce robią co innego (podkładanie, opatrunek, barykada, stanowisko warsztatu, dźwignia drezyny): z wagą `_gun_away`
+## przechodzi na plecy, a pistolet do kabury, i wraca do dłoni tą samą drogą. Druga broń długa z pleców może w tym czasie trafić na stół
+## stanowiska albo z niego wrócić: ta z wierzchu przekłada się wtedy płynnie. Kto padł z bronią na plecach, ma ją tam, aż wstanie.
 func _place_idle_gun(holding: bool) -> void:
 	if _gun == null:
 		return
-	var w := _gun_away if (_armed_now or gun_slung) and _down <= 0.0 else 0.0
+	var w := 0.0
+	if _armed_now or gun_slung:
+		w = _gun_away if _down <= 0.0 else smoothstep(0.0, 1.0, _slung_w)
 	var xf := _gun_hold_xf
 	var shown := holding
 	var top := float(_stowed != null and _stowed.visible)
@@ -5069,11 +5074,15 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_grip_turn_t = maxf(0.0, _grip_turn_t - delta)
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = (PI * 0.5 - PI * 0.5 * _cam_c) if is_finite(drag_turn) else (-PI * 0.5 + PI * 0.5 * _cam_c)
-	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
-	var free := 0.0 if armed else 1.0
-	var free_step := delta / WORK_TIME if _posed and delta < 0.1 else 1.0
+	# strzał albo cios zaraz po odejściu od stanowiska lub od dźwigni kończy przejście od razu: broń jest w dłoniach, na linii pocisku
+	var snap := delta >= 0.1 or (armed and (_fire_hold >= 1.0 or swing_t >= 0.0))
+	_work_w = work if snap else move_toward(_work_w, work, delta / WORK_TIME)
+	var fell := _slung_w > 0.0 and (anim == "down" or _down >= 0.2)     # padł z bronią na plecach: dłonie sięgną po nią, gdy wstanie
+	var free := 1.0 if fell or not armed else 0.0
+	var free_step := delta / WORK_TIME if _posed and not snap else 1.0
 	_free_w = move_toward(_free_w, free, free_step)
 	_slung_w = move_toward(_slung_w, free, free_step) if armed or gun_slung else 0.0     # broń, która właśnie legła na stole, znika z postaci od razu
+	_calm_w = move_toward(_calm_w, float(waits), free_step)
 	var wk := smoothstep(0.0, 1.0, _work_w)
 	if wk > 0.0:
 		model_yaw += px_flip * WORK_YAW * wk                       # półbokiem do ściany (ku stołowi za płaszczyzną gry)
@@ -8072,7 +8081,7 @@ func _ground_hips() -> void:
 		return
 	var unarmed_idle := _static_unarmed_idle()
 	# czeka na swoją kolej przy stanowisku: bez broni w rękach stoi prosto, z biodrami nad stopami; stopy się przy tym nie ruszają
-	var calm := smoothstep(0.0, 1.0, _slung_w - _work_w) * _stand_w * (1.0 - smoothstep(0.0, 0.12, _down))
+	var calm := smoothstep(0.0, 1.0, _calm_w) * _stand_w * (1.0 - smoothstep(0.0, 0.12, _down))
 	if calm > 0.0:
 		var mid := 0.5 * ((_stand_foot["Left"] as Transform3D).origin.x + (_stand_foot["Right"] as Transform3D).origin.x)
 		_move_global(_b["Hips"], Vector3((mid - _gp(_b["Hips"]).origin.x) * calm, 0.0, 0.0))

@@ -24,7 +24,8 @@ extends SceneTree
 ##  10. stanowisko warsztatu, od podejścia do odejścia (AT_TABLE): w każdej klatce gracz ma przy sobie dokładnie jeden egzemplarz każdej broni,
 ##     której nie ma na stole, także gdy na karcie ogląda kolejne. Broń z rąk idzie na plecy albo do kabury i wraca bez przeskoku (GUN_STEP),
 ##     a odłożona ma taśmy. Tułów przechodzi między pozą z bronią i bez niej płynnie (BODY_TURN), a stopy stoją (FOOT_STEP). Kto czeka na swoją
-##     kolej, stoi prosto: biodra ma nad stopami (STAND_HIPS), a kolana prawie wyprostowane (STAND_KNEE).
+##     kolej, stoi prosto: biodra ma nad stopami (STAND_HIPS), a kolana prawie wyprostowane (STAND_KNEE). Strzał w chwili odejścia od stołu ma
+##     broń od razu w dłoniach, a wylot na linii pocisku (LEAVE_SHOT).
 ## godot --headless --path prototype -s tools/test_draw.gd      → ma wypisać [DRAW] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -72,6 +73,7 @@ const BODY_TURN := 5.0                       ## ° na klatkę: klatka piersiowa,
 const FOOT_STEP := 0.005                     ## m na klatkę
 const STAND_HIPS := 0.015                    ## m: biodra czekającego od środka stóp; z bronią w rękach są 5 cm za nim
 const STAND_KNEE := 15.0                     ## °: zgięcie kolan czekającego, najwięcej ok. 12; z bronią w rękach do 25
+const LEAVE_SHOT := 1.5                      ## px: najwięcej ok. 0,3
 ## broń w dłoniach, a dalej po kolei: [broń na stole stanowiska ("" — żadna: gracz czeka na swoją kolej), broń, którą ma wtedy przy sobie]
 const AT_TABLE := [
 	["m83", ["", ["kilof", "m83", "p64", "spread12"]]],
@@ -124,7 +126,7 @@ func _frame(d: RefCounted, p: Hero, aim := Vector2.RIGHT, secs := DRAW_SECS, bus
 	_c.draw_to = String(Weapons.def(p.weapon).key) if d.stowing() else ""
 	_c.sidearm_away = table == Weapons.START_SIDEARM
 	_c.tool_away = table == Weapons.TOOL
-	_c.gun_slung = busy and table != d.held
+	_c.gun_slung = table != d.held
 	var stow: int = d.stowed(p.kit, table)
 	_c.set_stowed_gun(String(Weapons.def(stow).key) if stow >= 0 else "")
 	_c.draw_t = d.t
@@ -314,6 +316,9 @@ func _look(look: String) -> void:
 		check("%s: %s w dłoniach, przy stanowisku na stole %s, reszta broni przy sobie; z rąk na plecy i z powrotem %.2f m na klatkę, tułów %.1f°, stopy %.1f cm%s"
 				% [look, row[0], " → ".join(row.slice(1).map(func(e: Array) -> String: return e[0] if e[0] != "" else "nic")), w.step, w.turn, w.foot * 100.0, w.bad],
 				w.bad == "" and w.step <= GUN_STEP and w.turn <= BODY_TURN and w.foot <= FOOT_STEP)
+	for gun in ["m83", "p64"]:
+		var off := _leave_shot(gun)
+		check("%s: %s, strzał przy odejściu od stołu — broń w dłoniach, wylot %.1f px od linii pocisku" % [look, gun, off], off <= LEAVE_SHOT)
 	# 3. kilof przy upadku i wstawaniu
 	_c.set_gun("m83")
 	_c.set_stowed_gun("spread12")
@@ -498,6 +503,7 @@ func _at_table(row: Array) -> Dictionary:
 	for e: Array in row.slice(1) + [["od stołu", _worn()]]:
 		var busy: bool = e[0] != "od stołu"
 		_c.work = float(busy and e[0] != "")
+		_c.waits = busy and e[0] == ""
 		for i in AT_FRAMES:
 			_frame(d, p, Vector2.RIGHT, DRAW_SECS, busy, _id(e[0]) if busy else -1)
 			var at := [_c._gun.transform * _c._gun_box.position, _c._gun.transform * _c._gun_box.end] if _c._gun.visible else []
@@ -518,6 +524,25 @@ func _at_table(row: Array) -> Dictionary:
 		out.bad = "; źle: po odejściu broń nie wróciła do rąk"
 	p.free()
 	return out
+
+## Strzał z broni `gun` w klatce odejścia od stołu, przy którym wisiała na plecach: wylot od linii pocisku (px), INF — broń poza dłońmi.
+func _leave_shot(gun: String) -> float:
+	_c.set_gun(gun)
+	_rest()
+	_c.gun_slung = true
+	_c.work_hand = Vector3(0.42, 0.95, -0.5)
+	_c.work = 1.0
+	for i in AT_FRAMES:
+		_c.update(DT, "idle", 1.0, Vector2.RIGHT, 0.0, false)
+	_c.work = 0.0
+	_c.shot_fired()
+	_c.fire_t = 0.0
+	_c.update(DT, "idle", 1.0, Vector2.RIGHT, 0.0)
+	_c.fire_t = -1.0
+	_c.gun_slung = false
+	if not _c._gun.visible or not _c._gun.transform.is_equal_approx(_c._gun_hold_xf):
+		return INF
+	return (_c.muzzle_px as Vector2).distance_to(_c.aim_points(Vector2.RIGHT, 1.0, false, gun)[1])
 
 ## Postawa czekającego na swoją kolej: „”, gdy stoi prosto, inaczej co jest nie tak.
 func _slouch() -> String:
