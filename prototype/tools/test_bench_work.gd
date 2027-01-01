@@ -17,7 +17,7 @@ extends SceneTree
 
 const LIMIT := 600.0                      ## s; błąd skryptu przerywa `_run` bez wyniku, więc test sam kończy się po tym czasie
 ## Pola rysowane bez motywu: słupki, kropki, zaznaczenie.
-const DRAWN := ["value", "after", "before", "mark", "col", "zones", "have", "maxn", "lit", "frac"]
+const DRAWN := ["value", "after", "before", "mark", "col", "zones", "have", "maxn", "lit", "frac", "stage", "picked", "target"]
 const STATE := {"damage": 0.6, "soil": 0.8, "rain_wet": 0.7}              ## krew, urobek i deszcz na postaci w świecie: ma je przejąć każdy nowy strój
 
 var _fails := 0
@@ -335,6 +335,58 @@ func _bench() -> void:
 	_ui._set_page(1)
 	await _frames(5)
 	await _walk("ława, zaopatrzenie", _supplies(), [_ui._v_supply.form_rows, _ui._v_supply._label_rows])
+	await _development()
+
+## Teczka ROZWÓJ (strona 4, dev_board.gd): każda broń ma swój wiersz na stałe, więc zmienia się w nim to, co zależy od kursora, etapu części, celu,
+## blokady broni i języka.
+func _development() -> void:
+	var dev = _ui._v_dev
+	var lang := TranslationServer.get_locale()
+	var owned: Dictionary = _scrap.parts.duplicate()
+	_ui._set_page(4)
+	await _frames(5)
+	var steps: Array = []
+	for sub in 2:
+		var keys: Array = [dev.BENCH_KEYS, dev.LAB_KEYS][sub]
+		var ids: Array = dev._ids(String(keys[0]))
+		steps.append(dev.set_sub.bind(sub))
+		steps.append_array(range(ids.size()).map(func(c: int) -> Callable: return dev._pick.bind(0, c)))
+		steps.append_array(range(1, keys.size()).map(func(r: int) -> Callable: return dev._pick.bind(r, 0)))
+		for change: Array in [[_scrap.parts, ids[0]], [_scrap.unlocked, _weapons.index_of(String(keys[1]))]]:
+			steps.append(_put.bind(change[0], change[1], false))
+			steps.append(_put.bind(change[0], change[1], true))
+		for goal: String in [ids[1], ""]:
+			steps.append(func() -> void:
+				root.get_node("Profile").target = goal
+				_ui._refresh())
+		for loc: String in ["pl", "en"]:
+			steps.append(func() -> void:
+				TranslationServer.set_locale(loc)
+				_ui._refresh())
+	await _walk("teczka ROZWÓJ", steps, [dev._row_pool])
+	TranslationServer.set_locale(lang)
+	var bad: Array = []
+	var n := 0
+	for sub in 2:
+		dev.set_sub(sub)
+		for line: Control in dev._rows.duplicate():
+			for node: Button in line.nodes:
+				n += 1
+				node.pressed.emit()
+				if dev.selected() != node.id or not node.picked:
+					bad.append("%s → %s" % [node.id, dev.selected()])
+	var shown: int = _parts.all_ids().filter(func(id: String) -> bool: return not dev._locked(String(_parts.get_part(id)["weapon"]))).size()
+	_ok(n == shown and n > 0 and bad.is_empty(), "teczka ROZWÓJ: klik w węzeł wybiera jego część (%d węzłów) %s" % [n, bad.slice(0, 4)])
+	_scrap.parts = owned
+	_scrap.changed.emit()
+
+## Drużyna dostaje albo traci `what` (część, broń) — jak przy zakupie kolegi.
+func _put(from: Dictionary, what: Variant, on: bool) -> void:
+	if on:
+		from[what] = true
+	else:
+		from.erase(what)
+	_scrap.changed.emit()
 
 func _supplies() -> Array:
 	return _ui._sup_list().map(func(i: int) -> Callable: return _ui._select_supply.bind(i))

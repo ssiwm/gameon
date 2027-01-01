@@ -96,6 +96,7 @@ const SupplyTile := Widgets.SupplyTile
 const StationScrim := Widgets.StationScrim
 
 var _open := false
+var _stale := false                   ## dane się zmieniły, karta przeliczy się na końcu klatki (`_refresh_soon`)
 var _page := 0                        ## 0 = ARMS (bronie i ulepszenia), 1 = SUPPLIES (granaty, miny, narzędzia), 2 = PERKS, 3 = LOOK, 4 = DEVELOPMENT (teczka ROZWÓJ)
 var _mode := "bench"                  ## „bench" — ława (ARMS, SUPPLIES), „locker" — szafki osobiste (PERKS, LOOK); od 1.7.349, WORKSHOP_PLAN.md W1
 ## „service" — stół konserwacji (od 1.7.350, W2): zakładka ARMS bez części i zestawów, tylko czyszczenie i części eksploatacyjne broni
@@ -418,7 +419,7 @@ func _ready() -> void:
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
-	Scrap.changed.connect(_refresh)
+	Scrap.changed.connect(_refresh_soon)
 	Scrap.purchase_result.connect(_on_result)
 	Scrap.supply_result.connect(_on_supply_result)
 	Scrap.fuse_result.connect(_v_supply._on_fuse_result)
@@ -428,8 +429,8 @@ func _ready() -> void:
 	Scrap.research_result.connect(_on_research_result)
 	Scrap.geode_opened.connect(_on_geode_opened)
 	Scrap.machining_result.connect(_on_machining_result)
-	Profile.changed.connect(_refresh)
-	Arsenal.stock_changed.connect(_refresh)
+	Profile.changed.connect(_refresh_soon)
+	Arsenal.stock_changed.connect(_refresh_soon)
 	multiplayer.server_disconnected.connect(_connection_lost)
 	multiplayer.connection_failed.connect(_connection_lost)
 
@@ -1431,7 +1432,20 @@ func _say(text: String, col: Color) -> void:
 
 # ---------------------------------------------------------------- odświeżanie
 
+## Dane karty się zmieniły (złom, profil, zapas). Jeden zakup ogłasza to do trzech razy, a karta przelicza się raz: w odpowiedzi na zakup
+## (`_on_…_result` woła `_refresh()`) albo, gdy to zakup kolegi, na końcu klatki.
+func _refresh_soon() -> void:
+	if _stale or not _open:
+		return
+	_stale = true
+	_refresh_stale.call_deferred()
+
+func _refresh_stale() -> void:
+	if _stale:
+		_refresh()
+
 func _refresh() -> void:
+	_stale = false
 	_refresh_body()
 	if _open:
 		for b in [_action, _p_action, _l_action]:

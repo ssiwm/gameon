@@ -12,6 +12,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Pen := Widgets.Pen
 
@@ -25,7 +26,7 @@ const NAME_W := 66.0                 ## szerokość kolumny nazwy broni w wiersz
 ## schemat / znaleziona, przerywany — brakuje). Wybrany ma podkreślenie atramentem; cel (E4) — bursztynową obwódkę.
 class PartNode extends Button:
 	var id := ""
-	var stage := 0
+	var stage := -1                    ## etap, w który węzeł jest ubrany; -1 — jeszcze żaden
 	var picked := false
 	var target := false
 	func _init() -> void:
@@ -34,9 +35,15 @@ class PartNode extends Button:
 		add_theme_constant_override("outline_size", 0)
 		custom_minimum_size = Vector2(0, 17)
 	func dress(st: int, sel: bool, tgt: bool) -> void:
-		stage = st
+		if st == stage and sel == picked and tgt == target:
+			return
+		if st != stage:
+			stage = st
+			_restyle(st)
 		picked = sel
 		target = tgt
+		queue_redraw()
+	func _restyle(st: int) -> void:
 		var col := Upgrades.color_of(st)
 		var filled := st in [Upgrades.Stage.FITTED, Upgrades.Stage.BUY, Upgrades.Stage.ORDER, Upgrades.Stage.RESEARCH, Upgrades.Stage.QUEUED,
 			Upgrades.Stage.MACHINING]
@@ -62,7 +69,6 @@ class PartNode extends Button:
 			add_theme_stylebox_override(s, b)
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]:
 			add_theme_color_override(c, fg)
-		queue_redraw()
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		if stage == Upgrades.Stage.SHORT:                          # przerywany obrys: brakuje złomu albo próbek
@@ -91,6 +97,21 @@ class PartNode extends Button:
 			draw_rect(r.grow(1.5), UiTheme.ACCENT, false, 1.5)
 		if picked:
 			draw_rect(Rect2(3.0, size.y + 1.5, size.x - 6.0, 2.0), UiTheme.INK)
+
+## Wiersz jednej broni: nazwa z licznikiem i węzły jej części albo powód blokady. Powstaje raz (`_new_row`), a `_build_rows` zmienia w nim
+## tylko to, co zależy od etapów części, kursora i języka.
+class GunRow extends HBoxContainer:
+	var key := ""
+	var title: Label
+	var count: Label
+	var why: Label                     ## broń zablokowana: powód zamiast węzłów
+	var caps: Array[Label] = []        ## nazwy gniazd
+	var nodes: Array[PartNode] = []
+	var lit := true                    ## nazwa pełnym atramentem — wiersz pod kursorem
+	func light(on: bool) -> void:
+		if on != lit:
+			lit = on
+			title.add_theme_color_override("font_color", UiTheme.INK if on else UiTheme.INK_MUTED)
 
 ## „i” w rzędzie zakładek teczki: okrągły znak instrukcji w kolorze akcentu; otwiera kartę „Jak ulepszać broń”.
 class InfoButton extends Button:
@@ -124,7 +145,8 @@ var _head: Widgets.FormHead
 var _tabs: Array[Widgets.FolderTab] = []
 var _summary: Label
 var _rows_box: VBoxContainer
-var _rows: Array = []                 ## wiersze bieżącej podzakładki: {key, nodes: Array[PartNode]}
+var _rows: Array[GunRow] = []         ## wiersze bieżącej podzakładki
+var _row_pool: RowPool                ## … i drugiej, gdy była już otwarta: każda broń ma swój wiersz na stałe
 var _s_name: Label
 var _s_stage: Label
 var _s_stage_box: PanelContainer
@@ -171,6 +193,7 @@ func build() -> VBoxContainer:
 	_rows_box = VBoxContainer.new()
 	_rows_box.add_theme_constant_override("separation", 2)
 	inner.add_child(_rows_box)
+	_row_pool = RowPool.new(_rows_box)
 	inner.add_child(ui._paper_rule())
 	var strip := VBoxContainer.new()                          # pas wybranej części
 	_strip = strip
@@ -279,8 +302,10 @@ func refresh() -> void:
 	var all_total := 0
 	var can_now := 0
 	var busy := 0
+	var sums := {}                                             # broń → podsumowanie jej części
 	for k in BENCH_KEYS + LAB_KEYS:
 		var s := Upgrades.weapon_summary(String(k))
+		sums[k] = s
 		all_owned += int(s["owned"])
 		all_total += int(s["total"])
 		can_now += int(s["can_now"])
@@ -289,57 +314,71 @@ func refresh() -> void:
 	_summary.text = tr("Ready to buy or order: %d  ·  in progress: %d") % [can_now, busy]
 	if Profile.target != "":                                    # E4: cel postaci w nagłówku teczki
 		_summary.text += "  ·  " + tr("target: %s") % Upgrades.short_name(Profile.target)
-	_build_rows()
+	_build_rows(sums)
 	_fill_strip()
 
-func _build_rows() -> void:
-	ui._clear_children(_rows_box)
+func _build_rows(sums: Dictionary) -> void:
 	_rows.clear()
 	var sel_id := selected()
+	_row_pool.begin()
 	for ri in keys().size():
 		var key := String(keys()[ri])
-		var w := Weapons.index_of(key)
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 6)
-		var name_col := VBoxContainer.new()
-		name_col.custom_minimum_size.x = NAME_W
-		name_col.add_theme_constant_override("separation", -2)
-		var nm := UiTheme.ink(String(Weapons.def(w).name) if w >= 0 else key, 11, UiTheme.INK if ri == row else UiTheme.INK_MUTED)
-		nm.add_theme_font_override("font", UiTheme.display_font(700))
-		name_col.add_child(nm)
-		var sum := Upgrades.weapon_summary(key)
-		name_col.add_child(Pen.typed("%d / %d" % [int(sum["owned"]), int(sum["total"])], 7, UiTheme.INK_MUTED))
-		line.add_child(name_col)
-		var nodes: Array = []
-		if _locked(key):
-			var why := Pen.typed(tr("Locked: %s") % String(sum["locked_reason"]), 8, UiTheme.INK_MUTED)
-			why.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			line.add_child(why)
-		else:
-			var flow := HFlowContainer.new()
-			flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			flow.add_theme_constant_override("h_separation", 8)
-			flow.add_theme_constant_override("v_separation", 3)
-			var ids := _ids(key)
-			for s in Parts.slots_of(key):
-				var grp := HBoxContainer.new()
-				grp.add_theme_constant_override("separation", 3)
-				var cap := Pen.typed(tr(Parts.slot_name(key, String(s))).to_lower(), 7, UiTheme.INK_MUTED)
-				cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				grp.add_child(cap)
-				for p in Parts.in_slot(key, String(s)):
-					var id := String(p["id"])
-					var n := PartNode.new()
-					n.id = id
-					n.text = Upgrades.short_name(id)
-					n.dress(Upgrades.stage(id), ri == row and id == sel_id, id == Profile.target)
-					n.pressed.connect(_pick.bind(ri, ids.find(id)))
-					grp.add_child(n)
-					nodes.append(n)
-				flow.add_child(grp)
-			line.add_child(flow)
-		_rows_box.add_child(line)
-		_rows.append({"key": key, "nodes": nodes})
+		var locked := _locked(key)
+		var line: GunRow = _row_pool.take(StringName(("locked " if locked else "parts ") + key), _new_row.bind(key, ri, locked))
+		var sum: Dictionary = sums[key]
+		line.light(ri == row)
+		line.count.text = "%d / %d" % [int(sum["owned"]), int(sum["total"])]
+		if locked:
+			line.why.text = tr("Locked: %s") % String(sum["locked_reason"])
+		var slots := Parts.slots_of(key)
+		for i in line.caps.size():
+			line.caps[i].text = tr(Parts.slot_name(key, String(slots[i]))).to_lower()
+		for n in line.nodes:
+			n.text = Upgrades.short_name(n.id)
+			n.dress(Upgrades.stage(n.id), ri == row and n.id == sel_id, n.id == Profile.target)
+		_rows.append(line)
+	_row_pool.end()
+
+## Wiersz broni `key`, zawsze `ri`-ty na swojej podzakładce; węzły w kolejności `_ids`.
+func _new_row(key: String, ri: int, locked: bool) -> GunRow:
+	var w := Weapons.index_of(key)
+	var line := GunRow.new()
+	line.key = key
+	line.add_theme_constant_override("separation", 6)
+	var name_col := VBoxContainer.new()
+	name_col.custom_minimum_size.x = NAME_W
+	name_col.add_theme_constant_override("separation", -2)
+	line.title = UiTheme.ink(String(Weapons.def(w).name) if w >= 0 else key, 11)
+	line.title.add_theme_font_override("font", UiTheme.display_font(700))
+	name_col.add_child(line.title)
+	line.count = Pen.typed("", 7, UiTheme.INK_MUTED)
+	name_col.add_child(line.count)
+	line.add_child(name_col)
+	if locked:
+		line.why = Pen.typed("", 8, UiTheme.INK_MUTED)
+		line.why.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(line.why)
+		return line
+	var flow := HFlowContainer.new()
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 3)
+	for s in Parts.slots_of(key):
+		var grp := HBoxContainer.new()
+		grp.add_theme_constant_override("separation", 3)
+		var cap := Pen.typed("", 7, UiTheme.INK_MUTED)
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		grp.add_child(cap)
+		line.caps.append(cap)
+		for p in Parts.in_slot(key, String(s)):
+			var n := PartNode.new()
+			n.id = String(p["id"])
+			n.pressed.connect(_pick.bind(ri, line.nodes.size()))
+			grp.add_child(n)
+			line.nodes.append(n)
+		flow.add_child(grp)
+	line.add_child(flow)
+	return line
 
 func _pick(r: int, c: int) -> void:
 	if r == row and c == col:

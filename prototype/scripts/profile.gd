@@ -651,8 +651,14 @@ func save() -> void:
 
 ## Wybór części w gnieździe broni `key` (montaż prywatny gracza). `id` = "" — element fabryczny.
 func set_fit(key: String, slot: String, id: String) -> void:
+	set_fits(key, {slot: id})
+
+## Kilka gniazd naraz ({gniazdo: id części | ""}, zalecany zestaw na ławie): jeden zapis i jedno ogłoszenie zmiany.
+func set_fits(key: String, by_slot: Dictionary) -> void:
 	var f: Dictionary = (fits.get(key, {}) as Dictionary).duplicate()
-	f[slot] = id
+	f.merge(by_slot, true)
+	if f == fits.get(key, {}):
+		return
 	fits[key] = f
 	save()
 	changed.emit()
@@ -705,17 +711,15 @@ func load_preset(key: String, i: int) -> int:
 	var p := preset(key, i)
 	if p.is_empty():
 		return 0
-	var f: Dictionary = (fits.get(key, {}) as Dictionary).duplicate()
+	var want := {}
 	var skipped := 0
 	for s in Parts.slots_of(key):
 		var id := String(p.get(s, ""))
 		if id == "" or Scrap.has_part(id):
-			f[s] = id
+			want[s] = id
 		else:
 			skipped += 1
-	fits[key] = f
-	save()
-	changed.emit()
+	set_fits(key, want)
 	return skipped
 
 ## Czy montaż broni `key` jest dokładnie zestawem `i`.

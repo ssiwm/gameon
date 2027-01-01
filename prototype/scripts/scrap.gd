@@ -374,8 +374,7 @@ func bank_loot(bonus: int) -> int:
 	_delivery_committed = true
 	var lv := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
 	dig_commit(String(lv.map_id) if lv != null else "")
-	save_progress()
-	_push()
+	_commit()
 	if not newp.is_empty():
 		if NoiseMgr.has_network():
 			_banked_rpc.rpc(newp)
@@ -590,7 +589,6 @@ func _banked_rpc(ids: Array) -> void:
 		Msg.post("banked.%s" % id, Msg.Ch.TOAST, tr("%s unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
 			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.OWNED), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
 
-## Wydatek z banku (warsztat, faza B). false = za mało.
 ## Serwer: wydatek z łupu bieżącej misji (barykada bez desek, DESTRUCTION_PLAN.md D2b) — złom, który drużyna niesie, nie bank kryjówki.
 func spend_loot(n: int) -> bool:
 	if not NoiseMgr.is_server() or not enabled() or n < 0 or loot < n:
@@ -599,13 +597,18 @@ func spend_loot(n: int) -> bool:
 	_push()
 	return true
 
+## Serwer: wydatek z banku (warsztat, faza B); false — za mało. Niczego nie zapisuje ani nie rozsyła: robi to raz `_commit()`, gdy zakup jest
+## kompletny. Do 1.7.1146 każdy zakup zapisywał kampanię i odświeżał karty dwa razy, a między zapisami plik miał zapłatę bez towaru.
 func spend(n: int) -> bool:
 	if not NoiseMgr.is_server() or n < 0 or bank < n:
 		return false
 	bank -= n
+	return true
+
+## Serwer: postęp drużyny się zmienił — jeden zapis kampanii i jedno rozesłanie.
+func _commit() -> void:
 	save_progress()
 	_push()
-	return true
 
 # ---------------------------------------------------------------- warsztat: odblokowanie broni
 
@@ -636,16 +639,14 @@ func add_trophy(map_id: String) -> void:
 	if not NoiseMgr.is_server() or not enabled() or trophies.has(map_id):
 		return
 	trophies[map_id] = true
-	save_progress()
-	_push()
+	_commit()
 
 ## Misja kampanii `map_id` ukończona przez drużynę (mission._success; Nocny Dyżur się nie liczy). Serwer; zapis i sync.
 func add_cleared(map_id: String) -> void:
 	if not NoiseMgr.is_server() or not enabled() or map_id == "" or cleared.has(map_id):
 		return
 	cleared[map_id] = true
-	save_progress()
-	_push()
+	_commit()
 
 ## Czemu stojak jest zablokowany (HUD, katalog, warsztat).
 func lock_text(w: int) -> String:
@@ -695,8 +696,7 @@ func _buy_server(w: int, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		unlocked[w] = true
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("weapon", String(Weapons.def(w).key) if Weapons.is_valid(w) else str(w), price_of(w), reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		purchase_result.emit(w, reason == "ok", reason)
@@ -736,7 +736,7 @@ func _buy_supply_server(kind: String, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		Arsenal.add_throwable(kind, Throwables.box_of(kind))        # amunicja specjalna: całe pudełko naboi (sufit w nabojach)
-		save_progress()
+		_commit()
 	_log_buy("supply", kind, price, reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		supply_result.emit(kind, reason == "ok", reason)
@@ -779,8 +779,7 @@ func _fuse_server(kind: String, idx: int, peer_id: int) -> void:
 			fuses.erase(kind)
 		else:
 			fuses[kind] = idx
-		save_progress()
-		_push()
+		_commit()
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		fuse_result.emit(kind, reason == "ok", reason)
 	else:
@@ -904,8 +903,7 @@ func _open_geode_server(peer_id: int) -> void:
 			samples += int(res["n"])
 		elif res["kind"] == "scrap":
 			bank += int(res["n"])
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("geode", String(res["id"]), 0, reason, peer_id, {"got": res["kind"], "n": res["n"], "geodes": geodes})
 	if reason != "ok":
 		if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
@@ -1020,13 +1018,11 @@ func _machining_server(id: String, peer_id: int) -> void:
 	elif lathe.size() >= LATHE_SLOTS:
 		chain[id] = true                                              # E3: pełna tokarka — toczenie opłacone, schemat czeka w kolejce
 		job_paid["chain:" + id] = machine_price(id, peer_id)
-		save_progress()
-		_push()
+		_commit()
 	else:
 		lathe.append(id)
 		job_paid["lathe:" + id] = machine_price(id, peer_id)
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("machining", id, machine_price(id, peer_id), reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		machining_result.emit(id, reason == "ok", reason)
@@ -1078,8 +1074,7 @@ func _research_server(id: String, peer_id: int) -> void:
 		chain[id] = true
 		job_paid["research:" + id] = cost.y
 		job_paid["chain:" + id] = total - cost.y
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("research", id, total, reason, peer_id, {"samples": cost.x, "chain": true})
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		research_result.emit(id, reason == "ok", reason)
@@ -1128,8 +1123,7 @@ func _order_server(kind: String, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		orders.append(kind)
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("order", kind, press_price(kind), reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		order_result.emit(kind, reason == "ok", reason)
@@ -1182,7 +1176,7 @@ func _service_server(w: int, part: String, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		_serviced["%d:%d:%s" % [peer_id, w, part]] = true
-		save_progress()
+		_commit()
 	_log_buy("service", "%s:%s" % [String(Weapons.def(w).key) if Weapons.is_valid(w) else str(w), part], int(SERVICE_COST.get(part, 0)), reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		_service_done(w, part, reason)
@@ -1256,8 +1250,7 @@ func _part_server(id: String, peer_id: int) -> void:
 		reason = "poor"
 	else:
 		parts[id] = true
-		save_progress()
-		_push()
+		_commit()
 	_log_buy("part", id, part_cost(id, peer_id) if Parts.is_valid(id) else 0, reason, peer_id)
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		_part_done(id, reason)
@@ -1403,8 +1396,7 @@ func _claim_server(kind: String, peer_id: int) -> void:
 		elif _deliver_ready(kind) <= 0:
 			reason = "full"
 		else:
-			save_progress()
-			_push()
+			_commit()
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		order_result.emit(kind, reason == "ok", reason)
 	else:

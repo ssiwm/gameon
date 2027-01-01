@@ -188,10 +188,10 @@ func _fit_build(w: int, key: String, bi: int) -> void:
 		ui._say(tr("Set %s is already fitted.") % String(info["name"]), UiTheme.MUTED)
 		return
 	var before := Profile.fit_code(w)
+	var want := {}
 	for id in info["owned"]:
-		var slot := String(Parts.get_part(String(id))["slot"])
-		if Profile.fitted(key, slot) != String(id):
-			Profile.set_fit(key, slot, String(id))
+		want[String(Parts.get_part(String(id))["slot"])] = String(id)
+	Profile.set_fits(key, want)
 	var missing: Array = info["missing"]
 	if not missing.is_empty() and Profile.target != String(missing[0]):
 		Profile.set_target(String(missing[0]), "build")
@@ -1351,8 +1351,9 @@ func _act() -> void:
 			ui._say(tr("Special-weapon parts are researched at the lab upstairs."), UiTheme.MUTED)
 		else:
 			ui._pending_part = {"id": id, "w": w, "fit": Profile.fit_code(w), "session": ui._session, "revision": ui._selection_revision}
-			ui._refresh()
 			Scrap.request_part(id)
+			if not ui._pending_part.is_empty():              # u klienta: serwer jeszcze nie odpowiedział, karta pokazuje czekanie
+				ui._refresh()
 	elif Profile.fitted(key, String(o["slot"])) != id:
 		var before := Profile.fit_code(w)
 		Profile.set_fit(key, String(o["slot"]), id)
