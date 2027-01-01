@@ -205,9 +205,12 @@ func select(id: String) -> bool:
 	_time_saved = false
 	return true
 
-## Przełączenie postaci w menu (E3): zapis obecnej, wybór i przeładowanie kampanii (Scrap), profilu, rzeczy gracza (Settings) i trudności.
-## Tylko poza sesją — w trakcie gry profil i kampania są w użyciu. false: nieznana postać.
+## Przełączenie postaci w menu (E3): zapis obecnej, wybór i przeładowanie zapasu (Arsenal), kampanii (Scrap), profilu, rzeczy gracza (Settings)
+## i trudności. Tylko poza sesją — w trakcie gry profil i kampania są w użyciu. false: nieznana postać.
 ## `save_current` = false po resecie / usunięciu: profil w pamięci należy do starego stanu i nie może nadpisać świeżo wyczyszczonych plików.
+## Kolejność ma znaczenie: Scrap dokłada zapas z pliku do czystego zestawu startowego (jak w main.gd `_reset_autoloads`), a nową kampanię ogłasza
+## dopiero, gdy w pamięci jest już profil tej samej postaci. Profil na `Scrap.changed` zdejmuje gotowy cel i zapisuje się do pliku aktywnej
+## postaci — ogłoszona wcześniej kampania wpisywała tam profil poprzedniej.
 func activate(id: String, save_current := true) -> bool:
 	if not _order.has(id):
 		return false
@@ -215,10 +218,13 @@ func activate(id: String, save_current := true) -> bool:
 		_save_profile()
 	select(id)
 	# autoloady po nazwie: characters.gd ładują też narzędzia `-s` (tools/test_characters.gd), gdzie autoloadów nie ma
-	for step in [["Scrap", "load_progress"], ["Profile", "reload"], ["Settings", "reload_player"], ["Difficulty", "reload_saved"]]:
+	for step in [["Arsenal", "reset_session"], ["Scrap", "read_progress"], ["Profile", "reload"], ["Settings", "reload_player"], ["Difficulty", "reload_saved"]]:
 		var n := _auto(String(step[0]))
 		if n != null:
 			n.call(String(step[1]))
+	var scrap := _auto("Scrap")
+	if scrap != null:
+		scrap.emit_signal("changed")
 	changed.emit()
 	return true
 

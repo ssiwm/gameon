@@ -6,8 +6,9 @@ extends SceneTree
 ## zależnych); plik zamknięty przez inny program (nic, co powstało bez jego treści, na niego nie wchodzi); magazyn postaci (lista odtwarzana
 ## z folderów, nowa kampania nie wraca z kopii, migracja i kopia przed resetem przy zapisie, który nie wchodzi, migracja ze źródłem nie do otwarcia,
 ## reset i usunięcie przy zajętym pliku, usunięcie przerwane w połowie); profil (uszkodzony nie zeruje postępu, XP za zabójstwa bez zapisu w tej
-## samej klatce, dwa okna gry na jednym profilu) i kampania (Scrap); w grze hosta komunikat o niezapisanym postępie i drugi, gdy zapis naprawdę
-## wraca — po jednym.
+## samej klatce, dwa okna gry na jednym profilu) i kampania (Scrap); dwie postacie i cudza gra: profil, zapas i cel ulepszeń nie przechodzą
+## między postaciami ani na nową kampanię, a cel gościa wraca we własnej; w grze hosta komunikat o niezapisanym postępie i drugi, gdy zapis
+## naprawdę wraca — po jednym.
 ##   godot --headless --path prototype -s tools/test_save_file.gd [-- --port=N]     → ostatni wiersz: [SAVE-TEST] PASS / FAIL
 
 const SaveFile := preload("res://scripts/save_file.gd")
@@ -130,6 +131,7 @@ func _run() -> void:
 	_shut_migration_checks()
 	await _profile_checks()
 	_scrap_checks()
+	_switch_checks()
 	await _hud_checks()
 	_rm_tree(BASE)
 	SaveFile.reset_for_test()
@@ -787,7 +789,125 @@ func _bank(path: String) -> int:
 	return int(cf.get_value("scrap", "bank", -1)) if cf.load(path) == OK else -2
 
 
-## 13. Co widzi gracz: stopka menu, a w grze hosta — pierwsza porażka bez słowa, po nieudanym ponowieniu jeden komunikat, po powrocie zapisu drugi.
+## 13. Dwie postacie i cudza gra: profil, cel ulepszeń i zapas należą do jednej postaci. Do 1.7.1144 przełączenie na postać, której drużyna miała
+## już część z celu poprzedniej, wpisywało jej cudzy profil; zapas przechodził na nową postać i na nową kampanię; cel gościa znikał z zapisu,
+## gdy część miała drużyna hosta.
+func _switch_checks() -> void:
+	const PART := "m83_pbs1"
+	const OTHER := "lr7_lens"
+	var chars := root.get_node("Characters")
+	var scrap := root.get_node("Scrap")
+	var profile := root.get_node("Profile")
+	var arsenal := root.get_node("Arsenal")
+	var issue: Dictionary = (load("res://scripts/throwables.gd") as GDScript).issue_stock()
+	SaveFile.reset_for_test()
+	for n: Node in [chars, scrap, profile]:
+		n.set("persist", true)
+	chars.use_root(BASE + "switch/")
+	chars.ensure_ready(BASE + "empty/", BASE + "switch_backup/")
+	var alfa: String = chars.active_id
+	chars.rename(alfa, "Alfa")
+	chars.activate(alfa, false)
+	profile.xp = 5000
+	profile.target = PART
+	profile.save()
+	scrap.bank = 500
+	var rich := issue.duplicate()
+	for k: String in ["frag", "mine", "ammo_us"]:
+		rich[k] = int(rich.get(k, 0)) + 3
+	arsenal.stock = rich.duplicate()
+	scrap.save_progress()
+
+	var bravo: String = chars.create("Bravo")
+	chars.activate(bravo)
+	_check("nowa postać: %d XP, %d złomu i zestaw startowy, nie zapas poprzedniej %s" % [int(profile.xp), int(scrap.bank), _extra(arsenal.stock, issue)],
+		int(profile.xp) == 0 and int(scrap.bank) == 0 and arsenal.stock == issue)
+	scrap.load_progress()                                # start hostowania (main.gd) i pierwsza misja
+	arsenal.begin_mission(true)
+	scrap.save_progress()
+	_check("po pierwszej misji w jej zapisie też nie ma cudzych sztuk %s" % _extra(_stock(chars.dir_of(bravo)), issue), _extra(_stock(chars.dir_of(bravo)), issue).is_empty())
+
+	# drużyna Bravo ma część, którą Alfa wzięła na cel
+	profile.xp = 100
+	profile.save()
+	scrap.parts[PART] = true
+	scrap.save_progress()
+	chars.activate(alfa)
+	_check("z powrotem Alfa: %d XP, %d złomu, cel „%s”, własny zapas" % [int(profile.xp), int(scrap.bank), profile.target],
+		int(profile.xp) == 5000 and int(scrap.bank) == 500 and profile.target == PART and _extra(arsenal.stock, issue) == _extra(rich, issue))
+	var heard: Array = []
+	var ear := func() -> void: heard.append([chars.active_name, int(profile.xp)])
+	scrap.changed.connect(ear)
+	chars.activate(bravo)
+	scrap.changed.disconnect(ear)
+	_check("Bravo zachowuje swój profil: %d XP w pamięci, %d w pliku" % [int(profile.xp), _xp(chars.dir_of(bravo) + "profile.cfg")],
+		int(profile.xp) == 100 and _xp(chars.dir_of(bravo) + "profile.cfg") == 100)
+	_check("Alfa zachowuje swój: %d XP i cel „%s” w pliku" % [_xp(chars.dir_of(alfa) + "profile.cfg"), _target(chars.dir_of(alfa))],
+		_xp(chars.dir_of(alfa) + "profile.cfg") == 5000 and _target(chars.dir_of(alfa)) == PART)
+	_check("nowa kampania ogłoszona raz i już z profilem tej samej postaci: %s" % [heard], heard == [["Bravo", 100]])
+
+	# usunięcie i Cofnij: ta sama droga, tylko bez zapisu poprzedniej postaci
+	chars.activate(alfa)
+	chars.delete(alfa)
+	_check("po usunięciu Alfy gra Bravo ze swoim profilem (%d XP w pliku)" % _xp(chars.dir_of(bravo) + "profile.cfg"),
+		chars.active_id == bravo and int(profile.xp) == 100 and _xp(chars.dir_of(bravo) + "profile.cfg") == 100)
+	chars.undo()
+	_check("Cofnij: Alfa wraca z własnym profilem (%d XP, cel „%s”)" % [int(profile.xp), profile.target],
+		chars.active_id == alfa and int(profile.xp) == 5000 and profile.target == PART and _xp(chars.dir_of(alfa) + "profile.cfg") == 5000)
+
+	# nowa kampania zeruje też zapas (PROFILES_PLAN.md D4), profil zostaje
+	chars.reset_campaign(alfa)
+	_check("nowa kampania: %d złomu, zestaw startowy %s, profil zostaje (%d XP)" % [int(scrap.bank), _extra(arsenal.stock, issue), int(profile.xp)],
+		int(scrap.bank) == 0 and arsenal.stock == issue and int(profile.xp) == 5000)
+	chars.undo()
+	_check("Cofnij oddaje kampanię razem z zapasem (%d złomu)" % int(scrap.bank), int(scrap.bank) == 500 and _extra(arsenal.stock, issue) == _extra(rich, issue))
+
+	# gość: część z celu ma drużyna hosta, we własnej kampanii dalej jej nie ma
+	scrap._sync(0, 0, 0, [], [PART], [])
+	_check("u hosta, który ma tę część, cel jest gotowy (%s)" % profile.target_done, profile.target == "" and profile.target_done == PART)
+	profile.xp = 5100
+	profile.save()
+	_check("w zapisie gościa cel zostaje („%s”)" % _target(chars.dir_of(alfa)), _target(chars.dir_of(alfa)) == PART)
+	scrap.reset_session()
+	_check("we własnej grze cel wraca („%s”)" % profile.target, profile.target == PART and not scrap.has_part(PART))
+	scrap._sync(0, 0, 0, [], [PART], [])
+	profile.set_target(OTHER)
+	scrap.reset_session()
+	_check("nowy cel wybrany u hosta zastępuje poprzedni („%s”, w pliku „%s”)" % [profile.target, _target(chars.dir_of(alfa))],
+		profile.target == OTHER and _target(chars.dir_of(alfa)) == OTHER)
+	scrap.parts[OTHER] = true
+	scrap.changed.emit()
+	_check("część zdobyta we własnej kampanii zdejmuje cel na dobre", profile.target == "" and _target(chars.dir_of(alfa)) == "")
+
+	for n: Node in [chars, scrap, profile]:
+		n.set("persist", false)
+	profile.reset_for_test()
+	arsenal.reset_session()
+	scrap.load_progress()
+	chars.use_root(Store.ROOT)
+
+
+## Zapas ponad zestaw startowy: {rodzaj: o ile więcej}.
+func _extra(stock: Dictionary, issue: Dictionary) -> Dictionary:
+	var out := {}
+	for k: String in stock:
+		var more := int(stock[k]) - int(issue.get(k, 0))
+		if more > 0:
+			out[k] = more
+	return out
+
+
+func _stock(dir: String) -> Dictionary:
+	var cf := ConfigFile.new()
+	return cf.get_value("gear", "stock", {}) as Dictionary if cf.load(dir + "progress.cfg") == OK else {}
+
+
+func _target(dir: String) -> String:
+	var cf := ConfigFile.new()
+	return String(cf.get_value("profile", "target", "")) if cf.load(dir + "profile.cfg") == OK else "—brak pliku—"
+
+
+## 14. Co widzi gracz: stopka menu, a w grze hosta — pierwsza porażka bez słowa, po nieudanym ponowieniu jeden komunikat, po powrocie zapisu drugi.
 func _hud_checks() -> void:
 	SaveFile.reset_for_test()
 	change_scene_to_file("res://scenes/main.tscn")

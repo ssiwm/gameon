@@ -44,6 +44,7 @@ var fits: Dictionary = {}                     ## klucz broni → {gniazdo: id cz
 var target_done := ""                        ## ostatni cel, który stał się gotowy (raport po misji, E5); target_done_ms — kiedy
 var target_done_ms := -1
 var target := ""                             ## cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, D4): id jednej części albo "" — per postać, znika, gdy część jest gotowa
+var _home_target := ""                       ## cel gościa, którego część ma drużyna hosta: u niego gotowy (`target` pusty), w zapisie zostaje i wraca z własną kampanią
 var presets: Dictionary = {}                  ## klucz broni → [PRESETS × {gniazdo: id części | ""}] — zapisane zestawy części (WORKSHOP_PLAN.md U6, od 1.7.349); {} = pusty
 const PRESETS := 3                            ## tyle zestawów na broń
 var cond: Dictionary = {}                     ## klucz broni → stan techniczny 0..100 % (GUNSMITH_PLAN §6, od 1.7.328); brak wpisu = 100
@@ -103,19 +104,28 @@ func set_target(id: String, from := "") -> void:
 	if next == target:
 		return
 	target = next
+	_home_target = ""                            # nowy wybór zastępuje cel odłożony na czas cudzej gry
 	save()
 	Scrap.note_upgrade("target_set", {"id": target, "from": from})
 	changed.emit()
 
 ## Cel gotowy (część w Scrap.parts, także u klienta po synchronizacji): cel znika z toastem „Cel gotowy — zamontuj na ławie”.
+## W cudzej grze część ma drużyna hosta, a własna dalej nie, więc cel znika tylko na czas tej gry (`_home_target`).
 func _check_target() -> void:
+	if _home_target != "" and not Scrap.is_foreign():
+		target = _home_target
+		_home_target = ""
+		changed.emit()
 	if target == "" or not Scrap.has_part(target):
 		return
 	var done := target
 	target = ""
 	target_done = done
 	target_done_ms = Time.get_ticks_msec()
-	save()
+	if Scrap.is_foreign():
+		_home_target = done
+	else:
+		save()
 	Msg.post("target.done", Msg.Ch.TOAST, tr("Target ready: %s") % tr(String(Parts.get_part(done).get("name", done))),
 		{"sub": tr("Fit it at the bench for free"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 72, "icon": "part:%s" % done, "badge": "check"})
 	changed.emit()
@@ -735,7 +745,7 @@ func save_to(path: String) -> bool:
 	cfg.set_value("profile", "fits", fits)
 	cfg.set_value("profile", "fits_version", 1)
 	cfg.set_value("profile", "presets", presets)
-	cfg.set_value("profile", "target", target)
+	cfg.set_value("profile", "target", target if _home_target == "" else _home_target)
 	cfg.set_value("profile", "cond", cond)
 	cfg.set_value("profile", "worn", worn)
 	cfg.set_value("profile", "edge", edge)
@@ -773,6 +783,7 @@ func load_from(path: String) -> void:
 	target = String(cfg.get_value("profile", "target", ""))
 	if not Parts.is_valid(target):
 		target = ""
+	_home_target = ""
 	if int(cfg.get_value("profile", "fits_version", 0)) < 1:
 		migrate_fits()
 		# Zapis wersji od razu: ponowny start nie powtarza migracji po nowych zakupach drużyny.
@@ -866,6 +877,7 @@ func reset_for_test() -> void:
 	equipped = ["", ""]
 	fits = {}
 	target = ""
+	_home_target = ""
 	target_done = ""
 	target_done_ms = -1
 	presets = {}

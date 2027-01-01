@@ -1216,6 +1216,10 @@ func smith_mult(peer_id := -1) -> float:
 func has_part(id: String) -> bool:
 	return parts.has(id)
 
+## W pamięci jest kampania hosta, u którego gram (`_sync`), a nie własna z zapisu.
+func is_foreign() -> bool:
+	return _foreign
+
 func _perks_of(peer_id: int) -> Array:
 	if peer_id == NoiseMgr.local_id():
 		return Profile.equipped
@@ -1405,6 +1409,11 @@ func reset_session() -> void:
 	load_progress()
 
 func load_progress(path := "") -> void:
+	read_progress(path)
+	changed.emit()
+
+## Sam odczyt, bez `changed`: przełączenie postaci (Characters.activate) ogłasza kampanię dopiero po wczytaniu profilu tej samej postaci.
+func read_progress(path := "") -> void:
 	_foreign = false
 	if path == "":
 		path = Characters.file(SAVE_FILE)
@@ -1487,7 +1496,6 @@ func load_progress(path := "") -> void:
 		save_progress(path)
 	loot = 0
 	last_gain = 0
-	changed.emit()
 
 ## Zapis sprzed 1.7.319: poziomy ulepszeń (id broni → 0..3) → części tych poziomów. Gniazdo bez wyboru gracza montuje je samo
 ## (Profile.migrate_fits utrwala ten wybór jednorazowo), więc stary zestaw zachowuje części i ich koszty.
