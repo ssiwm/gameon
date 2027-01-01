@@ -50,6 +50,15 @@ Kontynuacja `ENEMY_PLAN.md` F4. Elity są w kodzie od 1.7.253–1.7.261, ale gra
   - jedna beczka czeka za zachodnim cokołem, druga dwa kafle od śpiącego, a skrzynia pośrodku,
   - trzy lampy misji na długich kablach oświetlają cały tor; można je zestrzelić,
   - zachodnia brama jest wyważona, a wschodnia metalowa i zamknięta (kilof albo granat; zza cokołu nie ma rozbiegu na szarżę).
+- **Krata w zachodniej bramie (od 1.7.1151, `arena_gate.gd`; dane mapy: `ARENA_GATE`).** Opada, gdy Rzeźnik walczy, a wszyscy żywi gracze są w hali.
+  Nikogo nie wciąga: kto zostanie na zewnątrz, walczy jak bez kraty.
+  - Podnosi się 1,5 s po śmierci Rzeźnika, po 4 s ciszy, po wykonaniu celu i zawsze, gdy ktoś jest na zewnątrz (odrodzony, dołączający, powalony za
+    bramą) albo kogoś niesie Żerca. Wybite wschodnie drzwi też są wyjściem: kto nimi wyjdzie, otwiera kratę.
+  - Nie opada, gdy Stalker już poluje, gdy bramę zastawia skrzynia albo beczka i gdy ktoś stoi w przejściu. Na bota za bramą czeka 4 s dłużej.
+  - Pręty zatrzymują postacie, skrzynie i beczki, a kule, światło i wzrok przechodzą.
+  - Póki jest opuszczona, Stalker się nie budzi, a Dyrektor nikogo nie przysyła (`NoiseMgr.stalker_hold`, jak w hali Żyły).
+  - Do sprawdzenia w playteście: czy gracze rozumieją, skąd się wzięła (czujnik hałasu z tubą i czerwoną lampką), i czy zamknięcie pomaga walce.
+    Dziennik sesji zapisuje każdy ruch kraty: zdarzenie `gate` z powodem (`why`), liczbą ludzi w hali i zdrowiem Rzeźnika.
 - Koszt hali na RTX 3080 w 1440p, ten sam kadr na starej i nowej mapie: +0,6 ms GPU (6,2 → 6,8 ms).
 
 ### E3 — po playteście

@@ -273,6 +273,8 @@ func _restart_mission(new_run: bool, map_id := "", carry := false) -> void:
 	level.reset_collapse()
 	level.reset_breakables()                 # rozbite ściany i ślady trafień wracają do stanu z mapy (DESTRUCTION_PLAN.md D0)
 	level.set_vein_gate(false, false)        # brama z korzeni hali Żyły otwarta
+	if level.arena_gate != null:
+		level.arena_gate.reset()             # krata areny na zapadce
 	for c in _players.get_children():
 		if not carry and not c.is_bot:
 			level.register_weapon_kit(int(c.player_id))
@@ -1078,6 +1080,8 @@ func _on_peer_connected(id: int) -> void:
 		level.send_ground_to(id)                     # znajdźki, miny, ogień, dym i flary
 		Director.send_roamers_to(id)
 		level.send_vein_gate_to(id)                  # brama z korzeni hali Żyły (VEIN_PLAN.md §6.3)
+		if level.arena_gate != null:
+			level.arena_gate.send_to(id)
 		for vb in get_tree().get_nodes_in_group("boss"):
 			if vb.has_method("send_brood_to"):
 				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali, i Trzoski Pijawki

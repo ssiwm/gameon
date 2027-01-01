@@ -2793,6 +2793,8 @@ def build_world() -> None:
         x = d.mix([(snap, .8, 0.0), (grind, .5, .02), (slam, 1.0, .28), (rattle, .7)], n)
         finalize("door_metal_break_%d" % (i + 1), d.limiter(d.reverb(x / (d.peak(x) + 1e-9), ir("room"), wet=.22), -4.0), lufs=-13.5, fade_out_ms=200)
 
+    _arena_gate()
+
     # Kopanie w strefach wydobycia (DESTRUCTION_PLAN.md D5): do 1.7.557 cios w grunt grał tylko świst kilofa. Każdy wariant ma dwie
     # warstwy — uderzenie wg materiału i ogon urobku (grudki, okruchy, kamyki opadające 0,1–0,7 s po ciosie), bo to ogon mówi, że coś odpadło.
     def _crumbs(r: Rng, n: int, count: int, t0: float, t1: float, f_lo: float, f_hi: float, soft: float) -> np.ndarray:
@@ -3153,6 +3155,99 @@ def grind_stroke(n: int, depth: float = 0.45) -> np.ndarray:
     """Nacisk głowni na tarczę: głownia sunie tam i z powrotem (GRIND_RATE), nacisk rośnie i słabnie; okresowe w pętli."""
     t = np.arange(n) / SR
     return 1.0 - depth * 0.5 * (1.0 + np.cos(TAU * GRIND_RATE * t))
+
+
+# ============================================================ KRATA ARENY (arena_gate.gd, pompownia 1.2)
+
+GATE_FALL = 0.99                     # s: spadek kraty od zapadki do progu — arena_gate.gd FALL_G
+GATE_BOUNCE = 0.30                   # s: od uderzenia do drugiego, słabszego — arena_gate.gd BOUNCE
+GATE_NOTCH = 0.375                   # s: jeden ząb wciągarki — arena_gate.gd NOTCH
+GATE_PULL = 0.7                      # część zęba, w której łańcuch idzie — arena_gate.gd PULL
+GATE_NOTCHES = 12                    # zębów od progu do zapadki — arena_gate.gd LIFT_TIME / NOTCH
+GATE_LINK = 0.09                     # m: podziałka łańcucha — arena_gate3d.gd LINK
+GATE_LUFS = {"gate_fall": -19.0, "gate_slam": -13.5, "gate_lift": -22.0}
+
+
+def gate_clacks() -> list[float]:
+    """Chwile [s], w których zapadka wpada w ząb: łańcuch staje, krata zawisa. Ostatnia to zatrzask na górze."""
+    return [GATE_NOTCH * (k + GATE_PULL) for k in range(GATE_NOTCHES)]
+
+
+def gate_pull(n: int) -> np.ndarray:
+    """Prędkość łańcucha w czasie pracy wciągarki (0..1), ten sam przebieg co `arena_gate.gd pull`; po ostatnim zębie cisza."""
+    t = np.arange(n) / SR
+    u = np.mod(t, GATE_NOTCH) / GATE_NOTCH
+    return np.where((u < GATE_PULL) & (t < GATE_NOTCH * GATE_NOTCHES), np.sin(np.pi * np.clip(u / GATE_PULL, 0, 1)), 0.0)
+
+
+def _arena_gate() -> None:
+    # Spada: zapadka puszcza, potem łańcuch zbiega z bębna coraz szybciej (ogniwa mijają krążek w tempie spadania) i krata terkocze w prowadnicach.
+    r = Rng(0xD4A0)
+    n = ms(1150)
+    t = np.arange(n) / SR
+    speed = np.clip(t / GATE_FALL, 0, 1)
+    latch = d.mix([(tick(r, 2600, 1.6, 14, .003), 1.0), (ring(r, [vary(r, 820, .05), 1930, 3300], [.16, .1, .06], [1.0, .6, .35], dur=.25, jitter=.01), .8),
+                   (thump(.14, 150, 70, .015, .035), .7)])
+    chain = np.zeros(n)
+    k = 1
+    while (2.0 * k * GATE_LINK / 9.81) ** .5 < GATE_FALL:
+        at = ms(1000.0 * (2.0 * k * GATE_LINK / 9.81) ** .5)
+        link = tick(r, r.uniform(2400, 5400), 2.2, 16, .003) * r.uniform(.5, 1.0) * (.35 + .65 * at / SR / GATE_FALL)
+        chain[at:at + len(link)] += link[:n - at]
+        k += 1
+    shake = .6 + .4 * d.filt(r.uniform(-1, 1, n), "lp", 30.0) / .05
+    rails = d.filt(d.colored(n, r, .5), "bp", 420.0, .7) * np.clip(shake, .2, 1.6) * speed ** 1.3
+    hum = d.filt(d.white(n, r), "bp", 96.0, 9.0) * speed ** 1.6
+    body = d.env_pts(n, [(0, 1), (GATE_FALL - .01, 1), (GATE_FALL + .05, 0)])
+    x = d.mix([(latch, .9), (chain / (d.peak(chain) + 1e-9) * body, .75), (rails / (d.peak(rails) + 1e-9) * body, .7), (hum / (d.peak(hum) + 1e-9) * body, .5)], n)
+    finalize("gate_fall", d.limiter(d.reverb(x / (d.peak(x) + 1e-9), ir("room"), wet=.15)[:n], -4.0), lufs=GATE_LUFS["gate_fall"], fade_out_ms=60, trim=False)
+
+    # Uderza o próg: ciężki korpus i długi dźwięk stalowej ramy, zęby trafiają w rowek nierówno, drugie odbicie, potem dzwonią luźne łańcuchy.
+    r = Rng(0xD4B0)
+    n = ms(1900)
+
+    def _hit(gain: float, f0: float) -> np.ndarray:
+        teeth = np.zeros(ms(60))
+        for _ in range(14):
+            at = ms(r.uniform(0, 14))
+            tk = tick(r, r.uniform(1600, 4200), 1.8, 20, .004) * r.uniform(.3, 1.0)
+            teeth[at:at + len(tk)] += tk[:len(teeth) - at]
+        frame = ring(r, [f0, f0 * 2.39, f0 * 4.69, f0 * 7.9, f0 * 12.1, f0 * 17.3, f0 * 26.0], [1.3, 1.1, .8, .55, .35, .22, .14], [.6, .8, .8, .7, .5, .35, .2], dur=1.6, jitter=.015)
+        return d.mix([(frame, 1.0), (thump(.4, 78, 40, .04, .11), .8), (burst(ms(130), r, 8000.0, 1200.0, .022, color=.15), 1.1), (teeth, .9)]) * gain
+
+    settle = np.zeros(n)
+    for _ in range(26):
+        at = ms(40 + 1100 * r.uniform(0, 1) ** 2)
+        link = d.mix([(tick(r, r.uniform(2200, 5200), 2.4, 22, .004), 1.0), (ring(r, [r.uniform(1500, 2600)], [.08], dur=.12), .25)]) * np.exp(-at / SR / .5)
+        settle[at:at + len(link)] += link[:n - at] * r.uniform(.3, 1.0)
+    grit = d.filt(d.colored(n, r, .6), "bp", 1500.0, .6) * d.env_pts(n, [(0, 0), (.02, 1), (.5, .25), (1.2, 0)])
+    x = d.mix([(_hit(1.0, 78.0), 1.0), (_hit(.3, 83.0), 1.0, GATE_BOUNCE), (settle, .35), (grit / (d.peak(grit) + 1e-9), .16)], n)
+    finalize("gate_slam", d.limiter(d.saturate(d.reverb(x / (d.peak(x) + 1e-9), ir("hall"), wet=.2), 2.2), -3.0), lufs=GATE_LUFS["gate_slam"], fade_out_ms=300)
+
+    # Wciągarka: silnik z przekładnią pod obciążeniem w rytmie zębów, zgrzyt prowadnic w każdym pociągnięciu, stuk zapadki, na końcu zatrzask.
+    r = Rng(0xD4C0)
+    n = ms(5100)
+    t = np.arange(n) / SR
+    pull = gate_pull(n)
+    end = gate_clacks()[-1]
+    run = d.env_pts(n, [(0, 0), (.22, 1), (end, 1), (end + .5, 0)])
+    rate = (1.0 - .06 * pull) * np.clip(run * 1.15, .02, 1.0)
+    ph = TAU * np.cumsum(47.0 * rate) / SR
+    motor = (sum(a * np.sin(h * ph) for h, a in ((1, .18), (2, .4), (3, .22), (4, .2), (6, .12))) + .2 * np.sin(11.0 * ph) * (.5 + .5 * pull)
+             + .1 * np.sin(23.0 * ph + .4) + d.filt(d.pink(n, r), "bp", 900.0, .7) * .4) * run * (.6 + .4 * pull)
+    drag = d.filt(d.colored(n, r, .3), "bp", 1250.0, 2.6) * pull * np.clip(.7 + d.filt(r.uniform(-1, 1, n), "lp", 22.0) * 8.0, .1, 1.6)
+    clacks = np.zeros(n)
+    for i, at_s in enumerate(gate_clacks()):
+        last = i == GATE_NOTCHES - 1
+        f = vary(r, 640.0, .05)
+        c = d.mix([(tick(r, vary(r, 1900, .1), 1.5, 14, .003), 1.0), (ring(r, [f, f * 2.31, f * 4.5], [.14, .09, .05], [1.0, .6, .3], dur=.2, jitter=.01), .7),
+                   (thump(.12, 130, 75, .012, .03), .6)]) * vary(r, .8, .15)
+        if last:
+            c = d.mix([(c, 1.0), (ring(r, [310, 762, 1540, 2910], [.5, .35, .2, .1], [1.0, .7, .45, .25], dur=.6, jitter=.01), 1.1), (thump(.3, 95, 48, .03, .08), 1.2)])
+        at = ms(at_s * 1000.0)
+        clacks[at:at + len(c)] += c[:n - at]
+    x = d.mix([(motor / (d.peak(motor) + 1e-9), .26), (drag / (d.peak(drag) + 1e-9), .28), (clacks / (d.peak(clacks) + 1e-9), 1.0)], n)
+    finalize("gate_lift", d.limiter(d.reverb(x / (d.peak(x) + 1e-9), ir("room"), wet=.15)[:n], -4.0), lufs=GATE_LUFS["gate_lift"], fade_out_ms=150, trim=False)
 
 
 def grind_motor(rate: np.ndarray, r: Rng, cycles: int | None = None) -> np.ndarray:

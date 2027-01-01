@@ -299,8 +299,9 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 	var closed := bool(b.get("closed", false))               # hala zamknięta: ściana tylna wszędzie (wnętrze w mapie bez tła `b`)
 	for r in range(int(b["r0"]) + 1, int(b["r1"])):
 		var y_hi := ys if r == int(b["r0"]) + 1 else -float(r) * T
-		var at := func(cc: int) -> bool:                     # tło albo kafel ściany szczytowej (za nim lico ściany tylnej dochodzi do ściany 0,4 m)
-			return closed or Shell3D.back_wall_at(rows, cc, r) or Shell3D.bld_cells.has(Vector2i(cc, r))
+		var at := func(cc: int) -> bool:                     # tło, strop piętra i cokół oraz kolumna ściany szczytowej: za murem i za otworem w nim
+			# lico ściany tylnej dochodzi do ściany 0,4 m (do 1.7.1150 w rogu za bramą i drzwiami zostawała szpara 0,9 m z widokiem na las)
+			return closed or cc == c0 or cc == c1 or Shell3D.back_wall_at(rows, cc, r) or Shell3D.bld_cells.has(Vector2i(cc, r))
 		var k := c0
 		while k <= c1:
 			if not at.call(k):

@@ -3093,6 +3093,57 @@ def _door_metal_break_bake() -> None:
         finalize("door_metal_break_%d" % (i + 1), d.filt(_unit(x), "hp", 45.0, order=2), lufs=-15.0, fade_out_ms=200)
 
 
+# --- Krata w bramie areny (pompownia 1.2, arena_gate.gd), w tych samych chwilach co synteza (bake_sfx.GATE_*). Spadek: uderzenie zapadki z RZ Post
+# „The Creepy Door”, łańcuch InspectorJ „Chains Metal Dropping” i terkot kadłuba Pole Position „Shudder Constant” narastające z prędkością.
+# Uderzenie: Alexander Kopeikin „dry rusty metal impact” z blachami Sound Spark i płytą SoundBits „The Blacksmith” pod spodem, po nim łańcuchy
+# Articulated Sounds. Wciągarka: silnik kosiarki Matt Script obniżony o 9 półtonów, skrzyp SoundBits w rytmie zębów i płyta jako zapadka.
+GATE_FALL_NEEDS = ["creepy_door_metal_impact_01", "chain_drop_close", "metal_rattle_shudder"]
+GATE_SLAM_NEEDS = ["rusty_metal_collapse_08", "metal_sheets_sledge_02", "metal_plate_hit_02", "creepy_door_metal_impact_01", "chain_clinking_04"]
+GATE_LIFT_NEEDS = ["mower_motor", "metal_creak_13", "metal_plate_hit_02", "creepy_door_metal_impact_01", "chain_move_vshort"]
+
+
+def _gate_fall_bake() -> None:
+    from bake_sfx import GATE_FALL, GATE_LUFS
+    n = ms(1150)
+    speed = np.clip(np.arange(n) / d.SR / GATE_FALL, 0, 1) * d.env_pts(n, [(0, 1), (GATE_FALL - .01, 1), (GATE_FALL + .05, 0)])
+    latch = _clip("creepy_door_metal_impact_01", _DOOR_IMPACTS[1] - 0.02, 0.5, 4.0, 0.28, tail=.2)
+    chain = d.pad_to(_clip("chain_drop_close", 0.15, 1.5, -5.0, 1.15, tail=.1, onset=False), n)[:n]
+    rails = d.pad_to(_clip("metal_rattle_shudder", 5.0, 2.4, 9.0, 1.15, tail=.1, onset=False), n)[:n]
+    low = d.pad_to(_clip("metal_rattle_shudder", 9.0, 1.3, 0.0, 1.15, tail=.1, onset=False), n)[:n]
+    x = d.mix([(latch, 0.9), (_unit(chain * (.3 + .7 * speed) * (speed > 0)), 0.95), (_unit(rails * speed ** 1.2), 0.75), (_unit(low * speed ** 1.6), 0.35)], n)
+    finalize("gate_fall", d.filt(_unit(x), "hp", 45.0, order=2), lufs=GATE_LUFS["gate_fall"], fade_out_ms=60, trim=False)
+
+
+def _gate_slam_bake() -> None:
+    from bake_sfx import GATE_BOUNCE, GATE_LUFS
+    crash = _clip("rusty_metal_collapse_08", 0.05, 2.2, -2.0, 1.85, tail=.7)
+    clang = _clip("metal_sheets_sledge_02", 0.0, 1.2, -4.0, 1.3, tail=.6)
+    plate = _clip("metal_plate_hit_02", 0.0, 1.4, -6.0, 1.6, tail=.7)
+    again = _clip("creepy_door_metal_impact_01", _DOOR_IMPACTS[0] - 0.02, 0.9, -4.0, 0.9, tail=.5)
+    links = _clip("chain_clinking_04", 0.1, 1.5, -3.0, 1.5, tail=.6, onset=False)
+    x = d.mix([(crash, 1.0), (clang, 0.6), (plate, 0.75), (again, 0.34, GATE_BOUNCE), (links, 0.14, .12)], ms(1900))
+    finalize("gate_slam", _glue(x, 1.3, -2.0), lufs=GATE_LUFS["gate_slam"] - 0.5, fade_out_ms=300)
+
+
+def _gate_lift_bake() -> None:
+    from bake_sfx import GATE_LUFS, GATE_NOTCH, gate_clacks, gate_pull
+    n = ms(5100)
+    at = gate_clacks()
+    pull = gate_pull(n)
+    motor = d.pad_to(_clip("mower_motor", 1.0, 3.2, -9.0, 5.1, tail=.1, onset=False), n)[:n]
+    motor = _unit(motor * (.62 + .38 * pull) * d.env_pts(n, [(0, 0), (.2, 1), (at[-1], 1), (at[-1] + .4, 0)]))
+    creak = d.pad_to(np.concatenate([_clip("metal_creak_13", 0.05, 2.0, -3.0, 2.3, tail=.05, onset=False), _clip("metal_creak_13", 2.9, 2.0, -3.0, 2.3, tail=.05, onset=False)]), n)[:n]
+    parts = [(motor, 0.42), (_unit(creak * pull), 0.3)]
+    for i, t0 in enumerate(at):
+        last = i == len(at) - 1
+        link = _clip("chain_move_vshort", 0.25, 0.5, -6.0 - (i % 3), GATE_NOTCH * .68, tail=.12, onset=False)
+        parts.append((link, 0.12, GATE_NOTCH * i))
+        parts.append((_clip("metal_plate_hit_02", 0.0, 0.4, 5.0 + (i * 7 % 4) * .6, 0.22, tail=.16), 0.5 + .08 * (i % 2), t0))
+        if last:
+            parts.append((_clip("creepy_door_metal_impact_01", _DOOR_IMPACTS[2] - 0.02, 0.9, -1.0, 0.65, tail=.4), 1.0, t0))
+    finalize("gate_lift", d.filt(_unit(d.mix(parts, n)), "hp", 45.0, order=2), lufs=GATE_LUFS["gate_lift"], fade_out_ms=150, trim=False)
+
+
 def world() -> None:
     """Wersje z nagrań dla dźwięków świata — wołane na końcu bake_sfx.build_world()."""
     bc.hybrid(_keys("wood_hit", 3), _wood_hit_bake, WOOD_HIT_NEEDS)
@@ -3100,6 +3151,9 @@ def world() -> None:
     bc.hybrid(_keys("hammer_nail", 3), _hammer_bake, HAMMER_NEEDS)
     bc.hybrid(_keys("door_metal_hit", 3), _door_metal_hit_bake, DOOR_METAL_HIT_NEEDS)
     bc.hybrid(_keys("door_metal_break", 3), _door_metal_break_bake, DOOR_METAL_BREAK_NEEDS)
+    bc.hybrid(["gate_fall"], _gate_fall_bake, GATE_FALL_NEEDS)
+    bc.hybrid(["gate_slam"], _gate_slam_bake, GATE_SLAM_NEEDS)
+    bc.hybrid(["gate_lift"], _gate_lift_bake, GATE_LIFT_NEEDS)
     bc.hybrid(["tape_stop"], _tape_stop_bake, TAPE_NEEDS)
     bc.hybrid(["quake"], _quake_bake, QUAKE_NEEDS)
     bc.hybrid(["collapse"], _collapse_bake, COLLAPSE_NEEDS)

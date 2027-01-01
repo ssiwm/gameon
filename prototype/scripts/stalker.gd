@@ -754,17 +754,17 @@ func _emerge(at: Vector2, noise: float) -> void:
 	print("[STALKER] passing: emerges at %s (noise %.0f)" % [str(at.round()), noise])
 	SessionLog.event("stalker", {"what": "pass_in", "noise": roundi(noise), "pos": SessionLog.xy(at)})
 
-## Walka w hali Żyły przed fazą 3 (`NoiseMgr.stalker_hold`, `VEIN_PLAN.md` §12): nie budzi się, a obudzony (także przechodzący
+## Walka w zamkniętej arenie — hala Żyły przed fazą 3 (`VEIN_PLAN.md` §12) i krata pompowni 1.2 (`NoiseMgr.stalker_hold`): nie budzi się, a obudzony (także przechodzący
 ## w Nocnym Dyżurze) wraca do legowiska — dziś Uwaga przekraczała próg po ~20 s walki i Stalker wchodził do niej od początku. Od razu
 ## przestaje polować, a znika jak w każdym odejściu: w kadrze ma na to LEAVE_HOLD s (ST2.4).
 func _hold_away() -> void:
-	resting = false                                         # walka z Żyłą sama jest przerwą: do fazy 3 budzi go już zwykły hałas
+	resting = false                                         # walka w arenie sama jest przerwą: po niej budzi go już zwykły hałas
 	if pass_mode and pass_state != Pass.IDLE:
 		_vanish()
 		return
 	if not awake or _leave_why == "hold":
 		return
-	print("[STALKER] held off (vein arena)")
+	print("[STALKER] held off (arena)")
 	if leaving:
 		_leave_why = "hold"
 	else:

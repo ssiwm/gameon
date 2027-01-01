@@ -146,6 +146,8 @@ const VOICE := {
 	"rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 2, 0], "rzeznik_death": [84, 2, 0],
 	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
 	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
+	# krata pompowni (arena_gate.gd): zamyka i otwiera drogę ucieczki, więc nie ginie w strzelaninie
+	"gate_": [84, 1, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
 	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu

@@ -94,6 +94,7 @@ const PRESS_BENCH := preload("res://scripts/press_bench.gd")
 const PYRO_BENCH := preload("res://scripts/pyro_bench.gd")
 const LAB_BENCH := preload("res://scripts/lab_bench.gd")
 const LATHE_BENCH := preload("res://scripts/lathe_bench.gd")
+const ArenaGate := preload("res://scripts/arena_gate.gd")
 
 ## Mapy misji (scripts/maps/): każda niesie MAP, ID, TITLE, OBJECTIVE, UNDERGROUND_ROW, WEAPONS, ACCENTS.
 const MAPS := {
@@ -170,6 +171,7 @@ var vein_arena: Dictionary = {}
 var arena_rect := Rect2()                  ## wnętrze hali: kamera areny i start walki (wejście człowieka)
 var arena_view := Rect2()                  ## kadr kamery areny (player.gd `_arena_camera`)
 var vein_gate_closed := false              ## brama z korzeni zamknięta (u wszystkich peerów: `_vein_gate_rpc`)
+var arena_gate: ArenaGate = null           ## krata w bramie areny (`ARENA_GATE` w danych mapy: pompownia 1.2) albo null
 var _vein_gate: StaticBody2D               ## kolizja bramy (warstwa bryły); kształt wyłączony, gdy otwarta
 ## Graf A* platformówki (nav.gd) — bot i Stalker.
 var nav: AStar2D
@@ -363,6 +365,7 @@ func _load(id: String) -> void:
 	sound_grid.build((_map[0] as String).length(), _map.size(), _is_sound_solid)
 	_spawn_entities()
 	_spawn_vein_gate()
+	arena_gate = ArenaGate.make(self, (m as GDScript).get_script_constant_map().get("ARENA_GATE", {}))
 
 
 # ---------------------------------------------------------------- mapa

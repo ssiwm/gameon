@@ -299,6 +299,18 @@
   "sfx/weapons/foley_gear_3",
   0
  ],
+ "gate_fall": [
+  "sfx/world/gate_fall",
+  0
+ ],
+ "gate_lift": [
+  "sfx/world/gate_lift",
+  0
+ ],
+ "gate_slam": [
+  "sfx/world/gate_slam",
+  0
+ ],
  "generator_loop": [
   "sfx/world/generator_loop",
   1
