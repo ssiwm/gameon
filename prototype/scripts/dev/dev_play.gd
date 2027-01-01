@@ -1076,6 +1076,8 @@ func _ride_test() -> void:
 	Input.action_release("interact")
 	check.call("dojazd do końca toru po %.0f s (x=%.0f, cel %.0f)" % [t, car.global_position.x, car.end_x], car.arrived and absf(car.global_position.x - car.end_x) < 2.0)
 	check.call("gracz nadal na pokładzie po całej jeździe", car.aboard(p))
+	await get_tree().create_timer(0.5).timeout
+	_ride_test_gun(p, false, check)
 	check.call("szarpnięcie przy dojeździe (E4): licznik %d, spadek prędkości %.0f px/s" % [int(car.jolt), float(car.jolt_dv)], int(car.jolt) == 1 and float(car.jolt_dv) > 60.0)
 	var bot_end: Node2D = _ride_test_bot_node()
 	await get_tree().create_timer(0.3).timeout
@@ -1085,6 +1087,20 @@ func _ride_test() -> void:
 	await get_tree().create_timer(main.mission.EXTRACT_TIME + 1.0).timeout
 	check.call("wyjście → SUCCESS", main.mission.phase == MISSION_SCRIPT.Phase.SUCCESS)
 	print("[RIDE-TEST] %s (%d błędów)" % ["PASS" if fails[0] == 0 else "FAIL", fails[0]])
+
+## Broń z rąk pompującego `p` (tylko z `--char3dheadless`, bez niej nie ma modelu): przy rączce wisi na plecach albo tkwi w kaburze (`away`), po
+## puszczeniu wraca do dłoni, a widać ją zawsze dokładnie raz.
+func _ride_test_gun(p: Node2D, away: bool, check: Callable) -> void:
+	var c3d: Node2D = p.c3d
+	if c3d == null:
+		if "--char3dheadless" in OS.get_cmdline_user_args():
+			check.call("model postaci mimo `--char3dheadless`", false)
+		return
+	var n := 0
+	for g in [[c3d._gun_key, c3d._gun], [c3d._stowed_key, c3d._stowed], ["p64", c3d._sidearm], [c3d._tool_key, c3d._tool]]:
+		n += int(g[0] == c3d._gun_key and g[1] != null and g[1].visible)
+	check.call("%s: broń %s %s, widać ją %d raz" % ["bot" if p.is_bot else "gracz", c3d._gun_key, "odłożona" if c3d._gun_away >= 1.0 else "w dłoniach" if c3d._gun_away <= 0.0 else "w drodze", n],
+		n == 1 and c3d._gun_away == (1.0 if away else 0.0))
 
 func _ride_test_bot_node() -> Node2D:
 	for q in main._players.get_children():
@@ -1116,6 +1132,9 @@ func _ride_test_bot(car: Node2D, check: Callable) -> void:
 	check.call("bot przy wolnej rączce (E4): rączka %+d, stopy %.1f px od miejsca, poza %d, zwrot %.0f, po %.1f s" % [side,
 		bot.global_position.x - float(car.pump_spot(side)) if side != 0 else NAN, int(bot.work_pose), float(bot.get("_facing")), t],
 		side == -1 and absf(bot.global_position.x - float(car.pump_spot(-1))) < 1.0 and int(bot.work_pose) == 2 and float(bot.get("_facing")) > 0.0)
+	await get_tree().create_timer(0.5).timeout
+	for q: Node2D in [main._players.get_node("1"), bot]:
+		_ride_test_gun(q, true, check)
 	# Zmiana zajęcia w trakcie jazdy. Nieruchomy względem drezyny wróg na czas próby.
 	var rider: Node2D = main._players.get_node("1")
 	for facing in [-1.0, 1.0]:

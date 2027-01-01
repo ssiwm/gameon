@@ -98,6 +98,7 @@ var deliveries: Dictionary = {}           ## opłacone naboje oczekujące na mie
 var job_paid: Dictionary = {}             ## "research:<id>" / "lathe:<id>" → zapłacony złom (z perkiem Smith mniej); zwrot anulowanego etapu oddaje tyle (serwer, zapis)
 var _action_at: Dictionary = {}      ## ograniczenie powtórzeń płatnych żądań tego samego peera
 var _serviced: Dictionary = {}       ## jedna wymiana danego elementu na pobyt w kryjówce
+var _held: Dictionary = {}           ## klucz jak w `_serviced` → złom za część gościa, której ten jeszcze nie potwierdził (`_service_server`)
 var orders: Array = []                ## prasa: zamówione partie (wpisy `ammo_*` z throwables.gd), dostawa po udanej misji (zapis u hosta)
 var unlocked: Dictionary = {}         ## id broni → true: kupione w warsztacie (zapis u hosta)
 var trophies: Dictionary = {}         ## id misji (boss) → true: ukończona, odblokowuje broń-trofeum (zapis u hosta)
@@ -127,6 +128,7 @@ var dig_loot: Dictionary = {}         ## klucz → Array[int]: cenne znajdźki w
 
 func _ready() -> void:
 	load_progress()
+	multiplayer.peer_disconnected.connect(_release_held)
 	multiplayer.peer_connected.connect(func(id: int) -> void:
 		if NoiseMgr.is_server():
 			_sync.rpc_id(id, bank, loot, last_gain, unlocked.keys(), parts.keys(), trophies.keys(), found.keys(), orders, fuses, samples, samples_loot, research, schematics.keys(), lathe, deliveries, cleared.keys(), dig_pools, geodes, geodes_loot, chain.keys()))
@@ -1158,8 +1160,9 @@ func _service_rpc(w: int, part: String) -> void:
 	if NoiseMgr.is_server():
 		_service_server(w, part, multiplayer.get_remote_sender_id())
 
-## Zapłata jest w kampanii, a część w profilu — to dwa pliki. Własną część zapisujemy pierwszą, więc gra zabita między nimi nie zabiera złomu za nic.
-## Gość ma swój profil u siebie i dostaje część dopiero po zapłacie.
+## Zapłata jest w kampanii, a część w profilu — to dwa pliki. Część zapisuje się pierwsza, więc gra zabita albo połączenie zerwane między nimi
+## nie zabiera złomu za nic. Gość ma profil u siebie: złom schodzi z banku od razu, ale do zapisu kampanii i do dziennika zakup trafia dopiero po
+## potwierdzeniu (`_service_ack_rpc`), a gdy gość zniknie bez niego, złom wraca (`_release_held`).
 func _service_server(w: int, part: String, peer_id: int) -> void:
 	var own := not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id()
 	var reason := station_reason(peer_id, "service_bench")
@@ -1181,8 +1184,12 @@ func _service_server(w: int, part: String, peer_id: int) -> void:
 		_serviced["%d:%d:%s" % [peer_id, w, part]] = true
 		if own:
 			Profile.replace_part(String(Weapons.def(w).key), part)
-		_commit()
-	_log_buy("service", "%s:%s" % [String(Weapons.def(w).key) if Weapons.is_valid(w) else str(w), part], int(SERVICE_COST.get(part, 0)), reason, peer_id)
+			_commit()
+		else:
+			_held["%d:%d:%s" % [peer_id, w, part]] = int(SERVICE_COST[part])
+			_push()
+	if own or reason != "ok":
+		_log_service(w, part, reason, peer_id)
 	if own:
 		service_result.emit(w, part, reason == "ok", reason)
 	else:
@@ -1192,7 +1199,30 @@ func _service_server(w: int, part: String, peer_id: int) -> void:
 func _service_result_rpc(w: int, part: String, reason: String) -> void:
 	if reason == "ok":
 		Profile.replace_part(String(Weapons.def(w).key), part)
+		_service_ack_rpc.rpc_id(1, w, part)
 	service_result.emit(w, part, reason == "ok", reason)
+
+## Gość ma część w zapisanym profilu: zapłata wchodzi do kampanii.
+@rpc("any_peer", "call_remote", "reliable")
+func _service_ack_rpc(w: int, part: String) -> void:
+	var peer_id := multiplayer.get_remote_sender_id()
+	if _held.erase("%d:%d:%s" % [peer_id, w, part]):
+		save_progress()
+		_log_service(w, part, "ok", peer_id)
+
+## Gość rozłączył się, zanim potwierdził część: złom wraca do drużyny. Gdy zginęło samo potwierdzenie, część ma za darmo.
+func _release_held(peer_id: int) -> void:
+	for key: String in _held.keys():
+		var bits := key.split(":")
+		if int(bits[0]) == peer_id:
+			bank += int(_held[key])
+			_held.erase(key)
+			_serviced.erase(key)
+			_push()
+			_log_service(int(bits[1]), bits[2], "lost", peer_id)
+
+func _log_service(w: int, part: String, reason: String, peer_id: int) -> void:
+	_log_buy("service", "%s:%s" % [String(Weapons.def(w).key) if Weapons.is_valid(w) else str(w), part], int(SERVICE_COST.get(part, 0)), reason, peer_id)
 
 ## Gracz prosi o odblokowanie części broni (parts.gd) — zakup za złom drużyny, część dostaje cała drużyna; montuje ją każdy sam.
 func request_part(id: String) -> void:
@@ -1436,6 +1466,7 @@ func read_progress(path := "") -> void:
 	deliveries.clear()
 	_action_at.clear()
 	_serviced.clear()
+	_held.clear()
 	fuses.clear()
 	research.clear()
 	schematics.clear()
@@ -1520,7 +1551,7 @@ func save_progress(path := "") -> void:
 	# Np. trofeum bossa może zapisać postęp jeszcze przed ekstrakcją. Nie utrwalamy przy tym tymczasowych nabojów.
 	var use_checkpoint := _delivery_checkpointed and not NoiseMgr.safe_zone and not _delivery_committed
 	SaveFile.read(cfg, path)
-	cfg.set_value("scrap", "bank", bank)
+	cfg.set_value("scrap", "bank", _held.values().reduce(func(sum: int, cost: int) -> int: return sum + cost, bank))
 	cfg.set_value("workshop", "unlocked", unlocked.keys())
 	cfg.set_value("workshop", "trophies", trophies.keys())
 	cfg.set_value("campaign", "cleared", cleared.keys())

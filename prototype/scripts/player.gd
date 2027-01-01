@@ -782,13 +782,14 @@ func _update_char3d() -> void:
 	c3d.terrain(global_position.y + view_offset.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
 	var ws := work_station()
 	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x(self))) < 3.0
-	c3d.work = 1.0 if working and _queue == 0 and absf(_queue_dx) < 3.0 else 0.0     # czekający na swoją kolej stoi prosto, z pustymi rękami
+	c3d.work = 1.0 if working and _queue == 0 and absf(_queue_dx) < 3.0 else 0.0
+	c3d.waits = working and c3d.work <= 0.0                                         # na swoją kolej czeka się prosto, z pustymi rękami
 	if ws != null:
 		c3d.work_hand = ws.work_hand()
 		c3d.work_lean = float(ws.work.get("lean", 0.0))
 		c3d.work_z = clampf(float(ws.work_front()) + 0.55, -0.4, 0.0)     # krok w głąb, ku przedniej krawędzi stołu
 	# pompowanie drezyny (HANDCAR_RIDE_PLAN.md E2): dłonie na drążku rączki, kąt dźwigni z drogi — u zdalnego gracza ten sam, więc jego
-	# dłonie trafiają w drążek, który widzimy u siebie; broń schowana także w drodze do rączki, głowa i tułów bez celowania
+	# dłonie trafiają w drążek, który widzimy u siebie; broń na plecach albo w kaburze także w drodze do rączki, głowa i tułów bez celowania
 	var ps := _pump_slot()
 	var pumps := not ps.is_empty() and not dead
 	c3d.pump = 1.0 if pumps and anim == "idle" else 0.0

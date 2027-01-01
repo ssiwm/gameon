@@ -94,7 +94,8 @@ a cała drezyna i tak przesuwa się krokiem fizyki, więc nie ma osobnych schodk
 - Tułów i biodra idą za wysokością drążka: od 14° pochylenia w górnym położeniu (drążek 0,47 m przed stopami na wysokości barku) do 34°
   i 0,16 m ugięcia w dolnym. Tułów przodem do drążka (bez skrętu ku kamerze), głowa bez rozglądania się i bez celowania.
 - `player.gd`: pompuje, kto stoi na pokładzie w pozie STAND (`work_pose` replikowane), więc zdalny gracz pompuje u nas w rytm naszej
-  dźwigni. Broń schowana (`armed = false`) od chwycenia [E], także w drodze do rączki.
+  dźwigni. Broń schowana (`armed = false`) od chwycenia [E], także w drodze do rączki. Od 1.7.1149 broń z rąk wisi wtedy na plecach
+  albo tkwi w kaburze (`gun_slung`), wcześniej znikała.
 - Pomiar (`tools/test_pump_pose.gd`, mężczyzna i kobieta, obie rączki, sam i drugi w głąb, 3 suwy przy 115 px/s): nadgarstki 1,4–2,0 cm
   od celu, wnętrze dłoni 1,2–1,5 cm od wierzchu drążka, biodra 0,15 m niżej i tułów 17–18° bardziej pochylony w dolnym położeniu.
   Pierwsza wersja (stopy 0,4 m za drążkiem, pochylenie 0–24°) nie sięgała: ramię ma 0,53 m, a drążek w górze leżał 0,64 m przed barkiem.

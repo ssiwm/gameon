@@ -411,7 +411,7 @@ func _update_gun3d(d: WeaponDef) -> void:
 	var table := _gun_on_table()
 	c3d.sidearm_away = table == Weapons.START_SIDEARM                            # leży na stole przed postacią: kabura jest pusta
 	c3d.tool_away = table == Weapons.TOOL
-	c3d.gun_slung = player.station != "" and table != _draw.held                 # przy stanowisku ręce są puste, a broni z nich nie ma na stole
+	c3d.gun_slung = table != _draw.held                                          # puste ręce (stanowisko, dźwignia drezyny): broń z nich jest przy graczu, chyba że leży na stole
 	var stow_id := _draw.stowed(player.kit, table)                                # broń długa na plecach; cios bronią białą jej nie zmienia
 	if stow_id >= 0:
 		c3d.set_stowed_gun(String(Weapons.def(stow_id).key), ctrl.fit_of(stow_id), _notches_of(stow_id))
