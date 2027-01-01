@@ -18,8 +18,8 @@ extends RefCounted
 ## z jego montażem (replikowane `weapon`, `fits`) — na stole konserwacji w kołysce, rozładowana (magazynek obok), a przy czyszczeniu
 ## (`player.station_act`, SERVICE_WORK_PLAN.md E1) rozkładana w fazach z narzędziami (clean_table.gd); na ławie — w imadle. Postać w tym czasie
 ## nie trzyma broni (char3d.gd), więc w świecie jest dokładnie jedna jej kopia. Stoły nie mają już wtopionej broni (station_furniture.py).
-## Dwóch graczy przy jednym stole: każdy widzi na nim swoją pracę, a kto tu nie pracuje — pierwszego z nich (`worker`, `grinder`). Broni drugiego
-## taki widz nie widzi wcale: nie ma jej ani w rękach, ani na stole.
+## Dwóch graczy przy jednym stole: każdy widzi na nim swoją pracę, a kto tu nie pracuje — tego, kto przyszedł wcześniej (station.gd `worker`).
+## Drugi stoi krok za nim i swoją broń ma na plecach albo w kaburze.
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
@@ -41,6 +41,7 @@ const Throwables := preload("res://scripts/throwables.gd")
 const PerkIcon := preload("res://scripts/perk_icon.gd")
 const Look := preload("res://scripts/look.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const Station := preload("res://scripts/station.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -197,6 +198,7 @@ var _act_t := 0.0                            ## s od startu czyszczenia (własny
 var _act_total := 1.0
 var _act_weapon := -1                        ## broń na stole, póki czyszczenie (albo składanie po przerwaniu) się nie skończy
 var _act_of := 0                             ## czyja jest broń z `_act_weapon` (id węzła gracza)
+var _act_notch := 0                          ## nacięcia broni na stole konserwacji (n + 16 × głębokie)
 var lab_specs: Array = []                   ## pracownia (P3): [węzeł preparatu, faza kołysania] w kolejności słojów
 var lab_parts: Array = []                    ## pracownia (P4): węzły części na tacy w kolejności `Scrap.research`
 var lab_pick := ""                           ## P4: część pod kursorem karty pracowni (przygaszona obok tacy; "" — brak)
@@ -219,33 +221,12 @@ func _init(station_mode: String, props_root: Node3D, station_models: Array, load
 	if node != null:
 		node.set_meta("state3d", self)                     # BENCH_WORLD_PLAN.md B1: karta ARMS rzutuje gniazda broni w imadle (workshop_ui.gd)
 
-## Czyją pracę pokazuje to stanowisko (`player.station`, R2): lokalnego gracza, gdy sam tu pracuje, bo na niej stoją etykiety i ruch jego
-## karty. Kto tu nie pracuje, widzi pierwszego żywego człowieka; null, gdy nikt. Dwóch przy jednym stole widzi więc na nim każdy swoje.
+## Czyją pracę pokazuje to stanowisko i czyje ostrze jest przy szlifierce (station.gd `worker`); null — niczyją.
 func worker() -> Node2D:
-	return _at_work(false)
+	return node.worker() if node != null and is_instance_valid(node) and node.is_inside_tree() else null
 
-## Kto ostrzy na szlifierce, albo null: ta sama kolejność, ale tylko wśród ostrzących. Gracz przy tokarce, który zleca toczenie, dalej widzi
-## przy tarczy ostrze kolegi.
 func grinder() -> Node2D:
-	return _at_work(true)
-
-func _at_work(grinding: bool) -> Node2D:
-	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
-		return null
-	var first: Node2D = null
-	for p in node.get_tree().get_nodes_in_group("players"):
-		if bool(p.get("is_bot")) or bool(p.get("dead")) or String(p.get("station")) == "":
-			continue
-		if not p.has_method("work_station") or p.work_station() != node or grinding and grind_weapon(String(p.get("station_act"))) < 0:
-			continue
-		if _is_local(p):
-			return p as Node2D
-		if first == null:
-			first = p as Node2D
-	return first
-
-static func _is_local(p: Node) -> bool:
-	return p.get_multiplayer_authority() == NoiseMgr.local_id()
+	return node.worker(true) if node != null and is_instance_valid(node) and node.is_inside_tree() else null
 
 ## Klucz broni `w` gracza `p` i jej części — [klucz, ids] albo []. `melee` — także broń biała (ława ARMS, BENCH_WORLD_PLAN.md B1).
 static func gun_of(p: Node2D, w: int, melee := false) -> Array:
@@ -264,23 +245,27 @@ func _worker_sig() -> String:
 		return _locker_sig()
 	if mode == "lathe":
 		var gp := grinder()
-		return "grind:%d:%d" % [grind_weapon(String(gp.get("station_act"))), gp.get_instance_id()] if gp != null else ""
+		return "grind:%d:%d:%d" % [CleanJob.grind_weapon(String(gp.get("station_act"))), gp.get_instance_id(), int(gp.get("work_notches"))] if gp != null else ""
 	if mode != "bench" and mode != "service":
 		return ""
 	var p := worker()
 	if p == null:
 		return ""
 	var g := table_gun(p) if mode == "service" else bench_gun(p)
-	return "%d|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else ""]
+	return "%d|%s|%s|%d" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else "",
+		_act_notch if mode == "service" else int(p.get("work_notches"))]
 
 ## Broń leżąca na stole konserwacji: czyszczona (z `station_act`), póki się nie złoży, potem wybrana na karcie, inaczej ta w rękach gracza.
-## Składania czekamy tylko u tego samego gracza: broń kolegi nie zostaje na stole, gdy stół zaczyna pokazywać moją.
+## Składania czekamy tylko u tego samego gracza: broń kolegi nie zostaje na stole, gdy stół zaczyna pokazywać moją. Nacięcia zmieniają się
+## razem z bronią.
 func table_gun(p: Node2D) -> Array:
 	var a := CleanJob.parse_act(String(p.get("station_act")))
 	if not a.is_empty():
 		_act_weapon = int(a["weapon"])
+		_act_notch = int(p.get("work_notches"))
 	elif table == null or _act_of != p.get_instance_id() or (table.job.settled() and (strip == null or not strip.shown())):
 		_act_weapon = CleanJob.parse_gun(String(p.get("station_act")))      # broń wybrana na karcie (E2); −1 — ta w rękach
+		_act_notch = int(p.get("work_notches"))
 	_act_of = p.get_instance_id()
 	return gun_of(p, _act_weapon if _act_weapon >= 0 else int(p.get("weapon")))
 
@@ -655,23 +640,17 @@ func _rod(parent: Node3D, mat: Material, len: float, r: float, collar: bool) -> 
 	var c := _mesh(cm, _mat(Color(0.86, 0.84, 0.8), 0.18, 1.0), Vector3(len * 0.62, 0.0, 0.0), parent)
 	c.rotation.z = PI * 0.5
 
-## Broń ostrzona przy szlifierce z `station_act` („grind|broń”, service_view.gd `_send_act`) albo −1.
-static func grind_weapon(act: String) -> int:
-	var p := act.left(32).split("|")
-	if p.size() != 2 or p[0] != "grind" or not Weapons.is_valid(int(p[1])) or not Weapons.def(int(p[1])).is_melee():
-		return -1
-	return int(p[1])
-
 ## L4 (D5): broń biała pracującego przy prawej tarczy szlifierki — płazem do kamery, ostrzem przy kamieniu, rękojeścią na zewnątrz; iskry
 ## lecą w dół i do przodu spod ostrza. Koledzy widzą to samo (replikowane `station_act`).
 func _build_grind(p: Node2D, going := false) -> void:
-	var w := grind_weapon(String(p.get("station_act")))
+	var w := CleanJob.grind_weapon(String(p.get("station_act")))
 	if w < 0:
 		return
 	var key := String(Weapons.def(w).key)
 	if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
 		return
-	var blade := GunModel.build(key, [], Char3D.gun_info(key)["muzzle"])
+	var notch := int(p.get("work_notches"))
+	var blade := GunModel.build(key, [], Char3D.gun_info(key)["muzzle"], notch % 16, notch / 16)
 	if blade == null:
 		return
 	_lay_on_wheel(blade, key)
@@ -685,7 +664,7 @@ func _build_grind(p: Node2D, going := false) -> void:
 	if not going:                                                  # przebudowa w trakcie (np. nowe zlecenie tokarki) nie zaczyna od rozruchu
 		_grind_t = 0.0
 		# w widoku rozłożonym silnik rusza dopiero przed tarczą (`_tick_lathe_strip`); po koledze jeszcze się kręci
-		if _grind_motor == 0 and not (_is_local(p) and _strip_ready(key)):
+		if _grind_motor == 0 and not (Station.is_local(p) and _strip_ready(key)):
 			_grind_spin_up()
 	if Settings.fx_mult() <= 0.0:
 		return
@@ -746,7 +725,7 @@ func _strip_ready(key: String) -> bool:
 func _tick_lathe_strip(delta: float) -> void:
 	var p := worker()
 	var ui := _worker_ui()
-	var act := grind_weapon(String(p.get("station_act"))) if p != null else -1
+	var act := CleanJob.grind_weapon(String(p.get("station_act"))) if p != null else -1
 	if strip != null and (not is_instance_valid(strip) or ui == null and not strip.framing()):
 		_drop_lathe_strip()
 	var w := act
@@ -1049,7 +1028,7 @@ func _build_bench() -> void:
 		var f := Profile.fitted(key, String(slot))
 		if f != "":
 			ids.append(f)
-	var gun := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
+	var gun := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"], Profile.notches(key), Profile.boss_notches(key))
 	if gun == null:
 		return
 	PartsPose.rest(gun, key)
@@ -1072,7 +1051,8 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var g := bench_gun(p)
 	if g.is_empty():
 		return false
-	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
+	var notch := int(p.get("work_notches"))
+	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"], notch % 16, notch / 16)
 	if gun == null:
 		return false
 	PartsPose.rest(gun, String(g[0]))
@@ -1315,7 +1295,7 @@ func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
 	var old_at := _at(0, MOUNT_OLD)
 	old_at.x = maxf(old_at.x, _bounds_in(gun, holder).position.x)
 	if not mt.build(holder, gun, key, Parts.decode(key, int(m["before"])), Parts.decode(key, int(m["after"])), holder.to_global(_at(0, MOUNT_NEW)), holder.to_global(old_at),
-			elapsed if elapsed > 0.1 else 0.0):
+			elapsed if elapsed > 0.1 else 0.0, int(p.get("work_notches"))):
 		return
 	mount = mt
 	mt.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
@@ -1337,7 +1317,7 @@ func _make_strip(gun: Node3D, key: String, part_ids: Array, home: Node3D = null)
 	var at := home if home != null else holder
 	strip = StripView.new()
 	at.add_child(strip)
-	strip.setup(key, part_ids, _bounds_in(gun, at).get_center())
+	strip.setup(key, part_ids, _bounds_in(gun, at).get_center(), Profile.notch_code(key))
 	strip.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
 		var ui := _worker_ui()
 		if ui != null:                                           # dźwięki tylko u pracującego — `_station_sound` niesie je drużynie
@@ -1388,7 +1368,7 @@ func _build_service(p: Node2D) -> void:
 		return
 	var t := CleanTable.new()
 	var model := root.get_child(0) as Node3D if root.get_child_count() > 1 else null      # pierwszy model stanowiska (holder jest ostatni)
-	if not t.build(holder, _at(0, Vector3.ZERO), String(g[0]), g[1], model, root):
+	if not t.build(holder, _at(0, Vector3.ZERO), String(g[0]), g[1], model, root, _act_notch):
 		return
 	table = t
 	_act = ""
@@ -1402,7 +1382,7 @@ func _build_service(p: Node2D) -> void:
 ## Panel stanowisk, gdy pracuje przy nim lokalny gracz (postęp czyszczenia i dźwięki); u innych null.
 func _worker_ui() -> Node:
 	var p := worker()
-	if p == null or not _is_local(p):
+	if p == null or not Station.is_local(p):
 		return null
 	return p.get_tree().get_first_node_in_group("workshop_ui")
 

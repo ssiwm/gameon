@@ -574,6 +574,8 @@ var _gun_hold_xf := Transform3D.IDENTITY     ## ostatnie położenie broni w dł
 const NOD_SPEED := 240.0                     ## °/s: najszybszy ruch głowy do przeładowania i z powrotem
 var _nod := Vector3.ZERO                     ## °: pochylenie szyi, głowy i zwrot głowy do przeładowywanej broni
 var _gun_away := 0.0                         ## 0..1 broń z dłoni na plecach, gdy obie ręce są zajęte
+var _slung_w := 0.0                          ## 0..1 to samo przy stanowisku warsztatu (`gun_slung`)
+var _over_w := 0.0                           ## 0..1 broń z dłoni leży na plecach na wierzchu drugiej; 0 — prosto na plecaku
 var _hand_prop: Node3D                       ## rekwizyt akcji (char_props.gd): w dłoniach i na ziemi obok postaci
 var _hand_prop_key := ""
 var _gear_y := 0.0                            ## sprężyna wtórnego podskoku ekwipunku na plecach (m)
@@ -674,6 +676,8 @@ var gun_extra := 0.0                         ## rad — dodatkowy obrót lufy w 
 var gun_kick_px := 0.0                       ## px — cofnięcie broni wzdłuż lufy (odrzut)
 var reload_t := -1.0                         ## 0..1 trwającego przeładowania, <0 = brak (lewa dłoń sięga do magazynka)
 var sidearm_away := false                    ## P-64 leży na stole (ława, konserwacja): kabura pusta
+var tool_away := false                       ## kilof jest w imadle albo przy szlifierce: na plecach go nie ma
+var gun_slung := false                       ## gdy ręce są puste (`armed` = false): broń z nich wisi na plecach, pistolet w kaburze; false — leży na stole
 var draw_to := ""                            ## klucz dobywanej broni w pierwszej fazie dobycia
 var draw_t := -1.0                           ## 0..1 dwufazowego dobycia broni (0..0.44 chowanie poprzedniej, 0.44..1.0 podnoszenie nowej)
 var swing_t := -1.0                          ## 0..1 trwającego ciosu, <0 = brak
@@ -922,6 +926,7 @@ const GEN_OUT := 0.20                        ## m: krok ku kamerze, żeby stopy 
 const GEN_FRONT := -0.45                     ## m: view3d.gd ITEM_Z „generator” + 0,64 m bryły
 var _gen_w := 0.0
 const WORK_TIME := 0.35                      ## s: wejście w pozę pracy i wyjście z niej
+const CALM_KNEE := 5.0                       ## ° zgięcia kolan, gdy gracz czeka przy stanowisku (`_ground_hips`)
 const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
 const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
 ## Pompowanie drezyny (HANDCAR_RIDE_PLAN.md E2): obie dłonie nachwytem na poprzecznym drążku rączki dźwigni, tułów i kolana idą za drążkiem
@@ -1011,7 +1016,8 @@ var _room := 0.0                             ## m: na tyle cofnięcia barków w 
 var _knelt := 0.0                            ## m: o tyle `_brace_back` cofnęła barki w kucaniu; broń za nimi nie idzie
 var _long_w := 0.0                           ## 0..1 jak `_brace_w`, tylko broń długa
 var _seat_w := 0.0                           ## 0..1 kolba w dołku: prawym barkiem rządzi stopka, nie chwyt (tylko w `_pose_arms`)
-var _armed_now := true                       ## czy w bieżącej klatce postać trzyma broń (bez broni skręt tułowia jest naturalnie stonowany)
+var _armed_now := true                       ## czy w bieżącej klatce postać trzyma broń
+var _free_w := 0.0                           ## 0..1 wygładzone „ręce bez broni”: tułów przechodzi w spokojną pozę i wraca do celowania, a nie przeskakuje
 const PALM_AT := 0.45                        ## środek dłoni: ułamek długości dłoni od nadgarstka (tam leży chwyt)
 const FINGERS := ["Index", "Middle", "Ring", "Pinky"]
 const FINGER_CURL := [74.0, 84.0, 60.0]      ## ° zgięcia członów palca przy pełnym chwycie (ciasne objęcie chwytu pistoletowego i P-64 bez szpar!)
@@ -3168,7 +3174,7 @@ const SEAT_GRAIN := 0.04
 func _place_back_tool(delta: float) -> void:
 	if _tool == null or not _b.has("Spine2"):
 		return
-	var show := not _in_hands(_tool_key)
+	var show := not _in_hands(_tool_key) and not tool_away
 	_tool.visible = show
 	if _tool_n != null:
 		_tool_n.visible = show
@@ -3546,6 +3552,10 @@ func _back_mount(bb: AABB, over := 0.0) -> Transform3D:
 	var centre := Vector3(float(fit["back_x"]) - half.z - 0.002 - over, float(fit["back_y"]) - 0.08 + maxf(half.x - 0.44, 0.0) * 0.5, side)
 	return Transform3D(world_b, (pf_b[0] as Vector3) + b * centre - world_b * bb.get_center())
 
+## To samo miejsce z przejściem: 0 — prosto na plecaku, 1 — na wierzchu broni o wymiarach `under`.
+func _back_on(bb: AABB, under: AABB, k: float) -> Transform3D:
+	return _mix(_back_mount(bb), _back_mount(bb, under.size.z + 0.012), k)
+
 func _place_stowed_gun() -> void:
 	if _stowed == null:
 		return
@@ -3556,19 +3566,20 @@ func _place_stowed_gun() -> void:
 	_show_lash(_stowed, _swing.is_empty() or float(_swing["k"]) >= 1.0)
 	_swing = {}
 
-## Broń z dłoni, gdy obie ręce robią co innego (podkładanie, opatrunek, barykada): z wagą `_gun_away` przechodzi na plecy, a pistolet
-## do kabury, i wraca do dłoni tą samą drogą.
+## Broń z dłoni, gdy obie ręce robią co innego (podkładanie, opatrunek, barykada, stanowisko warsztatu): z wagą `_gun_away` przechodzi na
+## plecy, a pistolet do kabury, i wraca do dłoni tą samą drogą. Druga broń długa z pleców może w tym czasie trafić na stół stanowiska albo
+## z niego wrócić: ta z wierzchu przekłada się wtedy płynnie.
 func _place_idle_gun(holding: bool) -> void:
 	if _gun == null:
 		return
-	var w := _gun_away if _armed_now and _down <= 0.0 else 0.0
+	var w := _gun_away if (_armed_now or gun_slung) and _down <= 0.0 else 0.0
 	var xf := _gun_hold_xf
 	var shown := holding
-	var over := 0.0
+	var top := float(_stowed != null and _stowed.visible)
+	_over_w = move_toward(_over_w, top, _pose_dt / WORK_TIME) if w > 0.0 and _pose_dt < 0.1 else top
 	if w > 0.0:
 		if _long_gun(_gun_key):
-			over = _stowed_box.size.z + 0.012 if _stowed != null and _stowed.visible else 0.0
-			xf = _mix(xf, _back_mount(_gun_box, over), w)
+			xf = _mix(xf, _back_on(_gun_box, _stowed_box, smoothstep(0.0, 1.0, _over_w)), w)
 			xf.origin.z -= 0.14 * sin(PI * w)
 			shown = true
 		else:
@@ -3577,7 +3588,7 @@ func _place_idle_gun(holding: bool) -> void:
 				xf = _mix(xf, _holster_xform(), w)
 	_gun.transform = xf
 	_gun.visible = shown
-	_show_lash(_gun, w >= 1.0, over)
+	_show_lash(_gun, w >= 1.0 and _over_w == top, _stowed_box.size.z + 0.012 if top > 0.0 else 0.0)
 	if _gun_n != null:
 		_gun_n.transform = xf
 		_gun_n.visible = shown
@@ -5059,6 +5070,10 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = (PI * 0.5 - PI * 0.5 * _cam_c) if is_finite(drag_turn) else (-PI * 0.5 + PI * 0.5 * _cam_c)
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
+	var free := 0.0 if armed else 1.0
+	var free_step := delta / WORK_TIME if _posed and delta < 0.1 else 1.0
+	_free_w = move_toward(_free_w, free, free_step)
+	_slung_w = move_toward(_slung_w, free, free_step) if armed or gun_slung else 0.0     # broń, która właśnie legła na stole, znika z postaci od razu
 	var wk := smoothstep(0.0, 1.0, _work_w)
 	if wk > 0.0:
 		model_yaw += px_flip * WORK_YAW * wk                       # półbokiem do ściany (ku stołowi za płaszczyzną gry)
@@ -5151,6 +5166,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_stride_of("crouch_back")
 	var busy := maxf(_clip_arms, _place_w)
 	_gun_away = 0.0 if _act_kind == "cleankit" else smoothstep(0.0, 0.6, busy) * (1.0 - _fire_hold)
+	_gun_away = maxf(_gun_away, smoothstep(0.0, 1.0, _slung_w))
 	# przy pracy i podkładaniu ręce wychodzą z chwytu broni z wagą nakładki; sam klip klęczenia bierze ręce w całości
 	var holding := armed and _down < 0.2 and (_clip_arms < 0.5 or _act_kind != "" or _place_w > 0.0)
 	# bezwładność broni: kąt broni modelu goni kąt celowania sprężyną lekko niedotłumioną (obrót o 45° trwa ok. 0,1 s i kończy się drobnym wybiegiem);
@@ -5849,7 +5865,8 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		lean -= 5.0 * charge_t                                    # ładowanie szyny: zaparcie się
 	# Ciężko ranny (1 HP): pochylenie ograniczone przy broni na barku (inaczej maska gazowa wchodzi w kolbę)
 	var hurt_w := clampf((_damage - 0.55) / 0.45, 0.0, 1.0)
-	lean += (3.5 if _armed_now else 7.0) * hurt_w
+	var free := smoothstep(0.0, 1.0, _free_w)
+	lean += lerpf(3.5, 7.0, free) * hurt_w
 	lean += work_lean * smoothstep(0.0, 1.0, _work_w)             # praca przy stole (R2): pochylenie nad blatem
 	var pw := smoothstep(0.0, 1.0, _pump_w)
 	if pw > 0.0:                                                  # pompowanie (E2): w dolnym położeniu drążka pochylenie i ugięcie kolan
@@ -5934,9 +5951,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			if _still_t > 1.5 and combat_w < 0.05:
 				var rl_sh := smoothstep(1.5, 2.5, _still_t)
 				_rot_world(_b["Head"], Vector3.UP, deg_to_rad(10.0) * sh * rl_sh)
-		var look: float = _life.tic_k * _life.tic_sign if (_life.tic == "look" and not _armed_now) else 0.0
-		if not _armed_now:
-			_rot_world(_b["Head"], Vector3.UP, deg_to_rad(2.5 * sin(_time * 0.43) + 1.2 * sin(_time * 1.1) + LOOK_YAW * look) * w_still)
+		if free > 0.0:
+			var look: float = _life.tic_k * _life.tic_sign if _life.tic == "look" else 0.0
+			_rot_world(_b["Head"], Vector3.UP, deg_to_rad(2.5 * sin(_time * 0.43) + 1.2 * sin(_time * 1.1) + LOOK_YAW * look) * w_still * free)
 	# Krzyk [G] (scream_t): odchylenie głowy w tył i wyrzut klatki piersiowej
 	if _scream_body > 0.001:
 		var sw := _scream_body * stand
@@ -5971,7 +5988,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		if is_cb:                                                 # bieg tyłem ma ugięcie w podporze i lot we własnym klipie
 			bob -= 0.038 * absf(sin(_back_ph * TAU)) * bw_t
 		# z bronią przy ramieniu góra ciała zostaje spokojna: pełne kołysanie przesuwało bark o 20 cm w głąb na krok, a z nim broń i łokieć
-		var sway := bw_t * (0.30 if _armed_now else 0.8)
+		var sway := bw_t * lerpf(0.30, 0.8, free)
 		_rot_world(_b["Spine1"], Vector3.RIGHT, deg_to_rad(10.0) * cos(_back_ph * TAU) * sway)
 		_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(22.0) * sin(_back_ph * TAU) * sway)
 		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(7.5) * sin(_back_ph * TAU * 2.0) * sway)
@@ -6034,7 +6051,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(10.0) * sin(_time * 29.0 + (0.0 if side == "Left" else 2.3)))
 	# tułów zwraca się ku kamerze (płynnie rozłożony na 3 kręgi — bez ostrego załamania w pasie w biegu; bez broni postawa wyprostowana)
 	var aim_k := stand * (1.0 - _clip_arms)                       # klęczenie przy rannym: tułów nie celuje
-	var yaw_total := deg_to_rad(BODY_YAW) * aim_k * _yaw_c * (1.0 - pw) * (1.0 if _armed_now else 0.25)
+	var yaw_total := deg_to_rad(BODY_YAW) * aim_k * _yaw_c * (1.0 - pw) * lerpf(1.0, 0.25, free)     # bez broni skręt tułowia jest stonowany
 	_rot_world(_b["Spine"], Vector3.UP, yaw_total * 0.40)
 	_rot_world(_b["Spine1"], Vector3.UP, yaw_total * 0.35)
 	_rot_world(_b["Spine2"], Vector3.UP, yaw_total * 0.25)
@@ -6042,7 +6059,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_rot_world(_b["Spine"], Vector3.UP, px_flip * deg_to_rad(ACC_TURN_YAW) * accent * _acc_turn_curve() * aim_k)
 	# P1-1 & P2-4 & P2-5: W postoju bez broni (warsztat/podgląd/obrót): płynne wygładzenie zgarbionego klipu UAL w 85% do czystej,
 	# wyprostowanej, pionowej sylwetki spoczynkowej (koniec garbu „goryla” mężczyzn w `aaa_02 R4` i idealnie poziomy wzrok `male_medic` w R2C1!)
-	var idle_k := w_idle * stand * (1.0 - pw) * (0.0 if _armed_now else 1.0)
+	var idle_k := w_idle * stand * (1.0 - pw) * free
 	if idle_k > 0.001:
 		var rest_blend := 0.88 * idle_k
 		for bn in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"]:
@@ -6094,10 +6111,11 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - cw) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * cw
 	var lean_comp := lerpf(0.5, 0.25, _limp_run())
 	_rot_world(_b["Head"], Vector3.BACK, (theta * 0.2 + gaze - deg_to_rad(lean) * lean_comp) * aim_k + deg_to_rad(head_hit))
-	if aim_k > 0.01 and _armed_now:
+	if aim_k > 0.01 and free < 1.0:
 		# Dokładne wyzerowanie odchylenia YAW głowy po wszystkich obrotach tułowia/klipu → wzrok 0.0° prosto wzdłuż lufy i muszki!
+		# Przy odkładaniu broni prawie do końca: tułów dopiero się prostuje i zabrałby głowę w bok.
 		var hd_fwd := _gp(_b["Head"]).basis.z
-		var yaw_err := atan2(hd_fwd.z, maxf(hd_fwd.x, 0.1))
+		var yaw_err := atan2(hd_fwd.z, maxf(hd_fwd.x, 0.1)) * (1.0 - pow(free, 4.0))
 		_rot_world(_b["Neck"], Vector3.UP, yaw_err * 0.42 * aim_k)
 		_rot_world(_b["Head"], Vector3.UP, yaw_err * 0.58 * aim_k)
 	if aim_k > 0.01 and _brace_w > 0.0:
@@ -6301,7 +6319,7 @@ static func _swing_twist(q: Quaternion, ax: Vector3) -> Array:
 ## potem `rag` = true po ragdollu: cząstki trzyma już zawias w fizyce (enemy_ragdoll.gd `_solve_knees`), więc kolano zostaje na
 ## cząstce, a stopa bez własnego skrętu względem goleni celuje w cząstkę palców — z wagą ragdolla.
 func _static_unarmed_idle() -> bool:
-	return (not _armed_now) and _pump_w < 0.001 and _work_w < 0.001 and _down < 0.01 and _grab_w < 0.01 and not _climbing() and not hit_active() and float(_aw.get("crouch", 0.0)) < 0.01 and float(_aw.get("revive", 0.0)) < 0.01
+	return not _armed_now and not gun_slung and _pump_w < 0.001 and _work_w < 0.001 and _down < 0.01 and _grab_w < 0.01 and not _climbing() and not hit_active() and float(_aw.get("crouch", 0.0)) < 0.01 and float(_aw.get("revive", 0.0)) < 0.01
 
 
 func _align_knees(rag := false) -> void:
@@ -8053,7 +8071,12 @@ func _ground_hips() -> void:
 	if (planted <= 0.995 and _stand_w < 0.001) or _down >= 0.12 or _grab_w >= 0.01 or _climbing() or place_t >= 0.0:
 		return
 	var unarmed_idle := _static_unarmed_idle()
-	var drop := -INF if unarmed_idle else 0.0
+	# czeka na swoją kolej przy stanowisku: bez broni w rękach stoi prosto, z biodrami nad stopami; stopy się przy tym nie ruszają
+	var calm := smoothstep(0.0, 1.0, _slung_w - _work_w) * _stand_w * (1.0 - smoothstep(0.0, 0.12, _down))
+	if calm > 0.0:
+		var mid := 0.5 * ((_stand_foot["Left"] as Transform3D).origin.x + (_stand_foot["Right"] as Transform3D).origin.x)
+		_move_global(_b["Hips"], Vector3((mid - _gp(_b["Hips"]).origin.x) * calm, 0.0, 0.0))
+	var drop := -INF if unarmed_idle or calm > 0.0 else 0.0
 	for side in ["Left", "Right"]:
 		var start := _gp(_b[side + "UpLeg"]).origin
 		var target := (_clip_foot[side] as Transform3D).origin if _clip_w > 0.0 else Vector3(_origin_x, _ankle_y, _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z)
@@ -8067,12 +8090,14 @@ func _ground_hips() -> void:
 		var lb: float = _leg_len[side][1]
 		# Bez broni (warsztat/podgląd): kompensacja wbudowanego wygięcia spodni Meshy (mężczyźni i hazmat 4,5°, kobiety scav/medic 9,5° — wszystkie 6 profili w `aaa_02` stoją idealnie pionowo!). Z bronią i przy pompowaniu: 12,1° (`test_standing_legs`, `test_pump_pose`)
 		var fem_straight := _char_name == "female_scav" or _char_name == "female_medic"
-		var bend_deg := (9.5 if fem_straight else 4.5) if unarmed_idle else 12.1
+		var bend_deg := (9.5 if fem_straight else 4.5) if unarmed_idle else lerpf(12.1, CALM_KNEE, calm)
 		var reach := lerpf((la + lb) * 0.995, sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(bend_deg))), _stand_w)
 		var horizontal := Vector2(target.x - start.x, target.z - start.z).length_squared()
 		var height := sqrt(maxf(reach * reach - horizontal, 0.0))
 		drop = maxf(drop, start.y - target.y - height)
-	if (not unarmed_idle and drop > 0.0) or (unarmed_idle and is_finite(drop)):
+	if drop < 0.0 and not unarmed_idle:
+		drop *= calm                                              # z bronią biodra nigdy nie idą w górę
+	if drop != 0.0 and is_finite(drop):
 		var weight := (1.0 if planted > 0.995 else _stand_w) * (1.0 - smoothstep(0.0, 0.12, _down))
 		_move_global(_b["Hips"], Vector3.DOWN * drop * weight)
 
@@ -8765,8 +8790,7 @@ func _draw_phase() -> Dictionary:
 
 ## Miejsce broni długiej na plecach. Odkładana kładzie się na tej, która jeszcze tam wisi, i zajmuje jej miejsce, gdy tamta schodzi.
 func _long_mount(box: AABB, other: AABB, ph: Dictionary) -> Transform3D:
-	var k := smoothstep(0.6, 1.0, float(ph["into"])) if float(ph["out"]) >= 0.0 else 0.0
-	return _mix(_back_mount(box), _back_mount(box, other.size.z + 0.012), k)
+	return _back_on(box, other, smoothstep(0.6, 1.0, float(ph["into"])) if float(ph["out"]) >= 0.0 else 0.0)
 
 ## Prawa dłoń na broni krótkiej `key` tam, gdzie postać ją nosi: pistolet w kaburze, biała za prawym barkiem.
 func _carry_grip(key: String) -> Transform3D:

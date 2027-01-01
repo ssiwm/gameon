@@ -547,6 +547,6 @@ func hint(pad: bool) -> String:
 	if can_target():
 		parts.append(StationKit.tape_entry("extra", (tr("%s clear target") if id == Profile.target else tr("%s set target")) % ui._cap("menu_inspect", pad)))
 	parts.append(StationKit.tape_entry("extra", tr("%s guide") % ui._cap("menu_details", pad)))
-	parts.append(StationKit.tape_entry("pages", tr("%s tabs") % ui._cap("menu_tab", pad)))
+	parts.append(ui.tab_hint(pad))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)

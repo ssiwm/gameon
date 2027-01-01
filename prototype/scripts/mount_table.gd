@@ -35,15 +35,16 @@ var _last_q := -1.0                           ## faza montażu właściwego przy
 
 ## Montaż w broni `gun_node` (już z częściami `after`) w `holder`: kopia sprzed montażu z częściami `before`, nowa część leży w punkcie
 ## `new_at` na filcu (wierzch blatu, układ świata — jak całe obliczenia ruchu), stara odkłada się w `old_at`. `elapsed` — od kiedy trwa (dołączający, przebudowa stołu).
+## `notch` — nacięcia broni: zdjęta kolba schodzi ze swoimi.
 ## Zwraca false, gdy montaż nie zmienia żadnej części z węzłem w modelu (nic do pokazania).
 func build(holder: Node3D, gun_node: Node3D, gun_key: String, before: Array, after: Array, new_at: Vector3, old_at: Vector3,
-		elapsed := 0.0) -> bool:
+		elapsed := 0.0, notch := 0) -> bool:
 	gun = gun_node
 	var bm: Vector3 = Char3D.gun_info(gun_key)["muzzle"]
 	var muzzle := GunModel.barrel_muzzle(bm, after)
 	_home = gun.transform
 	_fwd = 1.0 if muzzle.x >= _gun_box(gun).get_center().x else -1.0
-	outgoing = GunModel.build(gun_key, before, bm)
+	outgoing = GunModel.build(gun_key, before, bm, notch % 16, notch / 16)
 	PartsPose.rest(outgoing, gun_key)                             # stara część z tym samym osprzętem, z którym siedziała w broni
 	outgoing.name = "MountOld"
 	outgoing.transform = gun.transform

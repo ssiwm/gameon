@@ -74,11 +74,10 @@ class Draw:
 		return t >= 0.0 and t < SWAP
 
 	## Broń długa na plecach (−1 — żadna): ostatnio trzymana, a gdy to ona jest w dłoniach — druga z zestawu. `table` — broń leżąca na stole
-	## stanowiska: jej kopii nie ma wtedy na plecach, za to odłożona z dłoni wisi na plecach.
+	## stanowiska: jej kopii nie ma wtedy na plecach.
 	func stowed(kit: Vector3i, table := -1) -> int:
-		var skip := table if table >= 0 else held
 		for w: int in [last_long, kit.x, kit.y]:
-			if w != skip and (w == kit.x or w == kit.y) and Weapons.is_valid(w) and Weapons.is_primary(w):
+			if w != held and w != table and (w == kit.x or w == kit.y) and Weapons.is_valid(w) and Weapons.is_primary(w):
 				return w
 		return -1
 
@@ -409,8 +408,10 @@ func _update_gun3d(d: WeaponDef) -> void:
 	c3d.draw_to = String(d.key) if _draw.stowing() and not swinging else ""
 	c3d.set_back_tool(String(Weapons.def(Weapons.TOOL).key))                     # kilof ma każdy (B1): na plecach, gdy nie jest w dłoniach
 	c3d.set_sidearm(ctrl.fit_of(Weapons.START_SIDEARM), _notches_of(Weapons.START_SIDEARM))      # pistolet też: w kaburze na udzie
-	var table := _table_gun()
+	var table := _gun_on_table()
 	c3d.sidearm_away = table == Weapons.START_SIDEARM                            # leży na stole przed postacią: kabura jest pusta
+	c3d.tool_away = table == Weapons.TOOL
+	c3d.gun_slung = player.station != "" and table != _draw.held                 # przy stanowisku ręce są puste, a broni z nich nie ma na stole
 	var stow_id := _draw.stowed(player.kit, table)                                # broń długa na plecach; cios bronią białą jej nie zmienia
 	if stow_id >= 0:
 		c3d.set_stowed_gun(String(Weapons.def(stow_id).key), ctrl.fit_of(stow_id), _notches_of(stow_id))
@@ -459,7 +460,12 @@ func _wear_of(w: int) -> float:
 	var wd := Weapons.def(w)
 	return 1.0 - clampf((Profile.edge_of(String(wd.key)) if wd.is_melee() else Profile.condition(String(wd.key))) / 100.0, 0.0, 1.0)
 
-## Broń gracza leżąca na stole ławy albo konserwacji (−1 — żadna), z tych samych zapisów co station_state3d.gd `bench_gun` i `table_gun`.
+## Nacięcia broni leżącej na stanowisku (player.gd `work_notches`).
+func table_notches() -> int:
+	return ctrl.notches_of(_table_gun())
+
+## Broń gracza leżąca na stole ławy albo konserwacji i ostrze przy szlifierce (−1 — żadna), z tych samych zapisów co station_state3d.gd
+## `bench_gun`, `table_gun` i `grinder`.
 func _table_gun() -> int:
 	var act: String = player.station_act
 	var w := -1
@@ -470,9 +476,17 @@ func _table_gun() -> int:
 		"service":
 			var c := CleanJob.parse_act(act)
 			w = CleanJob.parse_gun(act) if c.is_empty() else int(c["weapon"])
+		"lathe":
+			return CleanJob.grind_weapon(act)
 		_:
 			return -1
 	return w if w >= 0 else int(player.weapon)
+
+## Jego broń, którą tutaj widać na stole (−1 — żadna). Leży tam praca jednej osoby (station.gd `worker`), więc czekający na swoją kolej ma broń
+## przy sobie.
+func _gun_on_table() -> int:
+	var ws: Node2D = player.work_station()
+	return _table_gun() if ws != null and ws.worker(String(player.station) == "lathe") == player else -1
 
 ## Dev (--newgun): sprite HD z mapą normalnych zamiast wiersza z guns.png (oś obrotu: dłoń, 16 px na piksel świata).
 const HAND_HD := Vector2(104, 112)

@@ -643,7 +643,7 @@ func item_anchor(k: String) -> Vector2:
 
 ## Taśma sterowania prasy, pirotechniki i zaopatrzenia ławy (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). Z4 (jak C4 / K4):
 ## tylko klawisze, które teraz coś robią — [ENTER] z nazwą czynności, gdy pasek akcji jest czynny (nie przy komplecie, braku złomu, pełnej
-## prasie), „1 / 2 zapalnik” tylko przy przedmiocie z zapalnikiem; ława ma „W / S przedmiot” i „TAB broń”.
+## prasie), „1 / 2 zapalnik” tylko przy przedmiocie z zapalnikiem; ława ma „W / S przedmiot” i [TAB].
 func hint(pad: bool) -> String:
 	if ui._mode == "press":
 		return _press_hint(pad)
@@ -654,7 +654,7 @@ func hint(pad: bool) -> String:
 	var verb := _accept_verb(String(kinds[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else "")
 	if verb != "":
 		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
-	parts.append(StationKit.tape_entry("pages", tr("%s arms") % ui._cap("menu_tab", pad)))
+	parts.append(ui.tab_hint(pad))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 

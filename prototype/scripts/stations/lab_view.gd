@@ -547,7 +547,7 @@ func _pick_lathe_job(id: String) -> void:
 	if oi >= 0:
 		ui._v_bench._pick_opt(oi)
 
-## Taśma tokarki (LATHE_CLARITY_PLAN.md L2, L8): wg zakładki i stanu — wykonanie tylko przy czynnym przycisku, TAB tylko przy dwóch zakładkach.
+## Taśma tokarki (LATHE_CLARITY_PLAN.md L2, L8): wg zakładki i stanu — wykonanie tylko przy czynnym przycisku.
 func _lathe_hint(pad: bool) -> String:
 	var parts: Array = []
 	if not ui._grind:
@@ -559,8 +559,7 @@ func _lathe_hint(pad: bool) -> String:
 		parts.append(StationKit.tape_entry("act", (tr("%s hold: sharpen") if ui._grind else tr("%s machine")) % ui._cap("menu_accept", pad)))
 	if ui._grind and StripView.has(String(Weapons.def(int(ui.LIST[ui._sel])).key)):      # STRIP_VIEW_PLAN.md E3: oględziny broni białej na części
 		parts.append(StationKit.tape_entry("extra", tr("%s parts") % ui._cap("menu_inspect", pad)))
-	if ui._page_btns[0].visible:
-		parts.append(StationKit.tape_entry("pages", (tr("%s lathe") if ui._grind else tr("%s grinder")) % ui._cap("menu_tab", pad)))
+	parts.append(ui.tab_hint(pad))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 
@@ -577,5 +576,6 @@ func _lab_hint(pad: bool) -> String:
 		parts.append(StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	if Scrap.geodes > 0:
 		parts.append(StationKit.tape_entry("extra", tr("%s crack a geode") % ui._cap("menu_details", pad)))
+	parts.append(ui.tab_hint(pad))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)

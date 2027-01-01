@@ -436,23 +436,47 @@ func show_guide() -> void:
 	_place_guide()
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 
-## [TAB] przy tokarce: TOKARKA → SZLIFIERKA (gdy obie mają broń) → ROZWÓJ i z powrotem.
-func _lathe_cycle(d: int) -> void:
+## Zakładka `d` kroków [TAB] od bieżącej: [strona, szlifierka]. Przy tokarce strona broni to dwie zakładki, TOKARKA i SZLIFIERKA — te,
+## które mają broń.
+func _tab_at(d: int) -> Array:
 	var seq: Array = []
-	if _lathe_has(false):
-		seq.append("lathe")
-	if _lathe_has(true):
-		seq.append("grind")
-	seq.append("dev")
-	var cur := "dev" if _page == 4 else ("grind" if _grind else "lathe")
-	var nxt := String(seq[posmod(maxi(0, seq.find(cur)) + d, seq.size())])
-	if nxt == "dev":
-		_set_page(4)
-	elif nxt == cur:
-		_refresh()
-	else:
+	for p: int in MODE_PAGES[_mode]:
+		if _mode != "lathe" or p != 0:
+			seq.append([p, _grind])
+			continue
+		for g: bool in [false, true]:
+			if _lathe_has(g):
+				seq.append([p, g])
+	return seq[posmod(maxi(0, seq.find([_page, _grind])) + d, seq.size())]
+
+func _cycle_tab(d: int) -> void:
+	var to := _tab_at(d)
+	if _mode == "lathe" and int(to[0]) == 0:
 		_page = 0
-		_set_grind(nxt == "grind")
+		_set_grind(bool(to[1]))
+	else:
+		_set_page(int(to[0]))
+
+## [TAB] na taśmie sterowania: nazwa zakładki, którą ten klawisz otworzy.
+func tab_hint(pad: bool) -> Dictionary:
+	var to := _tab_at(1)
+	var text := ""
+	match int(to[0]):
+		0 when _mode == "lathe":
+			text = tr("%s grinder") if bool(to[1]) else tr("%s lathe")
+		0 when _mode == "lab":
+			text = tr("%s lab")
+		0:
+			text = tr("%s arms")
+		1:
+			text = tr("%s supplies")
+		2:
+			text = tr("%s perks")
+		3:
+			text = tr("%s look")
+		4:
+			text = tr("%s development")
+	return StationKit.tape_entry("pages", text % _cap("menu_tab", pad))
 
 ## Tokarka (LATHE_CLARITY_PLAN.md D1): zakładki TOKARKA / SZLIFIERKA na przyciskach stron 0 i 1 — tylko te, na których jest broń z czynnością
 ## (D2); na start TOKARKA, gdy czeka schemat albo zlecenie, inaczej SZLIFIERKA, gdy któreś ostrze jest tępe.
@@ -975,11 +999,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("menu_tab") or event.is_action_pressed("menu_tab_prev"):
-		var pages: Array = MODE_PAGES[_mode]
-		if _mode == "lathe":
-			_lathe_cycle(1 if event.is_action_pressed("menu_tab") else -1)       # D1: TAB przełącza TOKARKA / SZLIFIERKA, E1: i ROZWÓJ
-		else:
-			_set_page(int(pages[posmod(pages.find(_page) + (1 if event.is_action_pressed("menu_tab") else -1), pages.size())]))
+		_cycle_tab(1 if event.is_action_pressed("menu_tab") else -1)
 		get_viewport().set_input_as_handled()
 		return
 	var step := _nav_step(event)

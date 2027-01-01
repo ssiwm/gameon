@@ -15,6 +15,7 @@ const Actions := preload("res://scripts/actions.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
 const TILE := 16.0
 
 ## Lokalny gracz przestał być w zasięgu stanowiska (odszedł, zginął albo stanowisko zasnęło).
@@ -115,6 +116,40 @@ func work_x(_p: Node2D = null) -> float:
 ## W którą stronę patrzy pracujący na swoim miejscu: +1 w prawo (stół na prawo od miejsca pracy), −1 w lewo (szafki, LOCKER_PLAN.md L1).
 func work_face(_p: Node2D = null) -> float:
 	return 1.0
+
+## Kolejka do stołu. Wszyscy pracujący stoją w jednym punkcie (`work_x`), a na stole leży praca jednej osoby. Pierwszy jest lokalny gracz, gdy
+## sam tu pracuje, bo na jego broni stoją etykiety i ruch jego karty; poza nim — kto przyszedł wcześniej. Dwóch przy jednym stole widzi więc na
+## nim każdy swoje. Następnych widać krok dalej od stołu (player.gd `_queue_step`), z bronią przy sobie (weapon_view.gd `_gun_on_table`).
+const QUEUE_STEP := 10.0                ## px między stojącymi w kolejce (0,8 m)
+
+## Czyja praca leży na stole albo null, gdy nikt tu nie pracuje. `grinding` — czyje ostrze jest przy szlifierce: ta sama kolejność, ale tylko
+## wśród ostrzących. Gracz przy tokarce, który zleca toczenie, dalej widzi przy tarczy ostrze kolegi.
+func worker(grinding := false) -> Node2D:
+	var first: Node2D = null
+	for p in get_tree().get_nodes_in_group("players"):
+		if _works(p) and (not grinding or CleanJob.grind_weapon(String(p.get("station_act"))) >= 0) and (first == null or _before(p, first)):
+			first = p as Node2D
+	return first
+
+## Miejsce pracującego `p` w kolejce do stołu: 0 — przy stole.
+func place_of(p: Node2D) -> int:
+	var n := 0
+	for o in get_tree().get_nodes_in_group("players"):
+		if o != p and _works(o) and _before(o, p):
+			n += 1
+	return n
+
+func _works(p: Node) -> bool:
+	return not bool(p.get("is_bot")) and not bool(p.get("dead")) and p.has_method("work_station") and p.work_station() == self
+
+static func _before(a: Node, b: Node) -> bool:
+	if is_local(a) or is_local(b):
+		return is_local(a)
+	var late := int(a.get("station_ms")) - int(b.get("station_ms"))
+	return late < 0 or late == 0 and a.get_index() < b.get_index()     # dołączający dostaje obu naraz: wtedy po kolei na liście graczy
+
+static func is_local(p: Node) -> bool:
+	return p.get_multiplayer_authority() == NoiseMgr.local_id()
 
 ## Dłonie na blacie względem stóp pracującego, w metrach i w osiach świata 3D (x w prawo, y w górę, z ku kamerze — z bezwzględne,
 ## płaszczyzna gry z = 0); y = 0 — bez dłoni na blacie. Czyta player.gd i przekazuje postaci 3D (char3d.gd `work_hand`).

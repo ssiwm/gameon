@@ -14,6 +14,7 @@ extends Node3D
 ## Układ węzła: metry `holder` stanowiska (bez obrotu i skali).
 
 const GunModel := preload("res://scripts/gun_model.gd")
+const GunNotches := preload("res://scripts/gun_notches.gd")
 const Parts := preload("res://scripts/parts.gd")
 const StripSlot := preload("res://scripts/strip_slot.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
@@ -199,6 +200,7 @@ var _roll := 0.0                              ## kilof: obrót wokół trzonka, 
 var _follow := 0.0                            ## zbliżenie: miejsce krawędzi w środku kadru [mm]
 var _edge_done := false                       ## ostrzenie skończone: świeża krawędź zostaje, aż widok zniknie
 var _reach := Vector2.ZERO                    ## ostrzony odcinek krawędzi [mm]
+var _notches := 0                            ## nacięcia za elity i bossów: wszystkie + 16 × głębokie
 var _asm: Node3D                              ## wszystkie części, układ broni gry [m]
 var _sc := 1.0                                ## pomniejszenie części w kadrze tego trybu
 var _olds: Array = []                         ## wymiana: bryły starego i nowego zestawu
@@ -284,9 +286,11 @@ static func part_node(gun_key: String, id: String) -> Node3D:
 		return out
 	return null
 
-## Buduje widok broni `gun_key` z częściami `part_ids`; `aim` — środek broni na stanowisku w układzie rodzica. Schowany do pierwszego użycia.
-func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
+## Buduje widok broni `gun_key` z częściami `part_ids`; `aim` — środek broni na stanowisku w układzie rodzica, `notch` — nacięcia
+## (Profile.notch_code). Schowany do pierwszego użycia.
+func setup(gun_key: String, part_ids: Array, aim: Vector3, notch := 0) -> void:
 	key = gun_key
+	_notches = notch
 	ids = part_ids
 	data = layout(gun_key)
 	_origin = Vector3(data["origin"][0], -float(data["origin"][1]), 0.0)
@@ -335,6 +339,7 @@ func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
 		var e: Dictionary = (data.get("extra", {}) as Dictionary).get(id, {})
 		if not e.is_empty() and GunModel.has_model(id):
 			_add_extra(id, e, soot)
+	_notch(ids)
 	_stage_set()
 	_drop = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -356,6 +361,18 @@ func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
 	_show_variant([])
 	job.setup(data, _have([]))
 	_near_skin()
+
+## Nacięcia broni z częściami `list` na części, na której leżą w broni gry (gun_notches.gd `part`). Zdejmowana kolba ma swoje.
+func _notch(list: Array) -> void:
+	if _notches == 0:
+		return
+	var rows := GunNotches.rows_of(key, list)
+	for side in rows.size():
+		var p: Dictionary = parts.get(String(rows[side]["part"]), {})
+		if p.is_empty() or p.has("notch%d" % side):
+			continue
+		p["notch%d" % side] = true
+		GunNotches.lay(p["node"], Transform3D(p["basis"], _to_m(p["mm"])), rows[side], side, _notches % 16, _notches / 16)
 
 ## O ile dalej (+) albo bliżej (−) niż fabryczny leży wylot broni z częściami `list` [mm]: nagar, wycior, tłumik i kompensator.
 func _shift(list: Array) -> float:
@@ -612,6 +629,7 @@ func begin_swap(before: String, after: String, at := 0.0, slot := "") -> void:
 	_begin("swap", view)
 	if _part_extra(before) and not parts.has(before):            # zdejmowana część z własnym modelem: broń jest już złożona z nową
 		_add_extra(before, data["extra"][before], _soot)
+	_notch([before] if before != "" else [])
 	swap_old = _barrel(before, by[before] if pair else _sw)
 	swap_new = _barrel(after, _sw)
 	_olds = _kit_of(before, after)
