@@ -477,14 +477,24 @@ func _step_fuse(d: int) -> void:
 		return
 	_set_fuse(k, clampi(Scrap.fuse_index(k) + d, 0, opts.size() - 1))
 
-## Zapalnik `k` na pozycję `ni` (przełącznik na karcie albo klawisze 1 / 2) — ustawienie drużyny rozstrzyga serwer.
+## Zapalnik `k` na pozycję `ni` (przełącznik na karcie albo klawisze 1 / 2) — ustawienie drużyny rozstrzyga serwer (`_on_fuse_result`).
 func _set_fuse(k: String, ni: int) -> void:
 	var opts: Array = Throwables.FUSES.get(k, []) as Array
 	if ni < 0 or ni >= opts.size() or ni == Scrap.fuse_index(k):
 		return
-	Scrap.request_fuse(k, ni)
 	Audio.play("ui_click", Audio.BUS_UI, -10.0, 1.2)
-	ui._say(tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS[k]["name"])), float(opts[ni])], UiTheme.OK)
+	Scrap.request_fuse(k, ni)
+
+func _on_fuse_result(kind: String, _ok: bool, reason: String) -> void:
+	if not ui._open:
+		return
+	match reason:
+		"station":
+			ui._say(tr("Approach the correct station in the hideout."), UiTheme.MUTED)
+		"ok":
+			ui._say(tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS[kind]["name"])), Scrap.fuse_of(kind)], UiTheme.OK)
+		_:
+			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
 
 ## PYRO_CLARITY_PLAN.md D4: zapalnik jednym wierszem formularza — „ZAPALNIK (DRUŻYNA)” i trzy czasy, wybrany obwiedziony; klawisze 1 / 2

@@ -13,6 +13,7 @@ const SaveFile := preload("res://scripts/save_file.gd")
 signal changed
 ## Wynik zakupu w warsztacie (u kupującego): id broni, powodzenie, kod: "ok" | "poor" | "owned" | "later" | "invalid".
 signal supply_result(kind: String, ok: bool, reason: String)    ## zakup zaopatrzenia: ok / poor / full / invalid / off
+signal fuse_result(kind: String, ok: bool, reason: String)      ## zapalnik drużyny (`request_fuse`): ok / station / invalid / off
 signal purchase_result(weapon: int, ok: bool, reason: String)    ## kody zakupu broni: ok/poor/owned/later/invalid
 signal part_result(id: String, ok: bool, reason: String)         ## zakup części (parts.gd): ok/poor/owned/locked/invalid
 signal part_found(id: String)                                     ## część znaleziona w misji (u wszystkich) — czeka na ekstrakcję
@@ -770,17 +771,24 @@ func _fuse_rpc(kind: String, idx: int) -> void:
 		_fuse_server(kind, idx, multiplayer.get_remote_sender_id())
 
 func _fuse_server(kind: String, idx: int, peer_id: int) -> void:
-	if station_reason(peer_id, "pyro_bench") != "ok":
-		return
-	var opts: Array = Throwables.FUSES.get(kind, []) as Array
-	if opts.is_empty() or idx < 0 or idx >= opts.size():
-		return
-	if idx == Throwables.fuse_default(kind):
-		fuses.erase(kind)
+	var reason := station_reason(peer_id, "pyro_bench")
+	if reason == "ok" and (idx < 0 or idx >= (Throwables.FUSES.get(kind, []) as Array).size()):
+		reason = "invalid"
+	if reason == "ok" and idx != fuse_index(kind):
+		if idx == Throwables.fuse_default(kind):
+			fuses.erase(kind)
+		else:
+			fuses[kind] = idx
+		save_progress()
+		_push()
+	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
+		fuse_result.emit(kind, reason == "ok", reason)
 	else:
-		fuses[kind] = idx
-	save_progress()
-	_push()
+		_fuse_result_rpc.rpc_id(peer_id, kind, reason)
+
+@rpc("authority", "call_remote", "reliable")
+func _fuse_result_rpc(kind: String, reason: String) -> void:
+	fuse_result.emit(kind, reason == "ok", reason)
 
 ## Czy część `id` należy do broni specjalnej (badanie w pracowni zamiast zakupu na ławie).
 ## Pracownia działa od pierwszej próbki: wcześniej nie ma w niej co robić (WORKSHOP_PLAN.md §6). Raz rozpoczęty łańcuch zostawia ją otwartą.

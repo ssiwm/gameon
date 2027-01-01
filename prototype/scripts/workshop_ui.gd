@@ -421,6 +421,7 @@ func _ready() -> void:
 	Scrap.changed.connect(_refresh)
 	Scrap.purchase_result.connect(_on_result)
 	Scrap.supply_result.connect(_on_supply_result)
+	Scrap.fuse_result.connect(_v_supply._on_fuse_result)
 	Scrap.part_result.connect(_on_part_result)
 	Scrap.service_result.connect(_on_service_result)
 	Scrap.order_result.connect(_on_order_result)

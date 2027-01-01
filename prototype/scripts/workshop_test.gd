@@ -85,6 +85,7 @@ func run(m: Node) -> void:
 	await _ui()
 	await _service_card()
 	await _lab_lathe()
+	await _answers()
 	await _bench_record()
 	await _bench_clarity()
 	await _builds_card()
@@ -4221,6 +4222,72 @@ func _key_event(action: String, pressed: bool) -> InputEvent:
 
 ## Pracownia i tokarka (STATION_CARDS_PLAN.md E4, ST-05 / ST-06): korek z łańcuchem, słoje słyszą dźwięk (D2a), akta, odczyt na wydruku;
 ## rysunek części, zlecenie z pieczątką, rulony schematów przy kaflach, szlifierka z iskrami tylko w trakcie ostrzenia.
+## Karta mówi to, co rozstrzygnął serwer, i radzi krok, który naprawdę można zrobić (analiza kodu warsztatów 2026-12-31): zapalnik potwierdza
+## się dopiero po odpowiedzi serwera, czerwony róg pracowni znaczy „to zlecisz teraz”, a część z tokarki nie jest już „do wykonania”.
+func _answers() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	station("pyro_bench")
+	ui.open("pyro")
+	var why: Array = []
+	var on_fuse := func(k: String, ok: bool, r: String) -> void: why.append("%s %s %s" % [k, ok, r])
+	Scrap.fuse_result.connect(on_fuse)
+	var fuse0 := Scrap.fuse_index("frag")
+	var want := (fuse0 + 1) % (Throwables.FUSES["frag"] as Array).size()
+	var claim := tr("%s fuse: %.1f s — for the whole squad.") % [tr(String(Throwables.KINDS["frag"]["name"])), float(Throwables.FUSES["frag"][want])]
+	player.dead = true                                             # serwer odmawia, jak komuś, kto odszedł od stołu
+	ui._set_fuse("frag", want)
+	var refused: String = ui._msg.text
+	player.dead = false
+	check("zapalnik: odmowa serwera — „%s”, bez zmiany i bez potwierdzenia" % refused, refused == tr("Approach the correct station in the hideout.")
+		and Scrap.fuse_index("frag") == fuse0)
+	ui._set_fuse("frag", want)
+	check("zapalnik: potwierdzenie po odpowiedzi serwera — „%s”" % ui._msg.text, ui._msg.text == claim and Scrap.fuse_index("frag") == want)
+	Scrap.request_fuse("frag", 9)
+	Scrap.request_fuse("smoke", 1)                                 # dymny nie ma wyboru
+	Scrap.request_fuse("frag", fuse0)
+	check("zapalnik: serwer odpowiada na każdą prośbę %s" % [why], why == ["frag false station", "frag true ok", "frag false invalid", "smoke false invalid", "frag true ok"]
+		and Scrap.fuse_index("frag") == fuse0)
+	Scrap.fuse_result.disconnect(on_fuse)
+	ui.close()
+	# pracownia
+	var keep := {"parts": Scrap.parts, "bank": Scrap.bank, "samples": Scrap.samples, "unlocked": Scrap.unlocked, "research": Scrap.research,
+		"schematics": Scrap.schematics, "lathe": Scrap.lathe, "found": Scrap.found, "chain": Scrap.chain}
+	Scrap.unlocked = Scrap.unlocked.duplicate()
+	Scrap.unlocked[Weapons.LR7] = true
+	Scrap.parts = {}
+	Scrap.found = {}
+	Scrap.schematics = {}
+	Scrap.chain = {}
+	Scrap.lathe = []
+	Scrap.research = []
+	Scrap.samples = 9
+	Scrap.bank = 0
+	station("lab_bench")
+	ui.open("lab")
+	ui._select(ui.LIST.find(Weapons.LR7))
+	var tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
+	var corner: Array = [tab.urgent]
+	for e: Array in [[4000, []], [4000, ["hkm_gel", "w1_rails"]], [4000, []]]:
+		Scrap.bank = e[0]
+		Scrap.research = e[1]
+		ui._refresh()
+		corner.append(tab.urgent)
+	check("pracownia: czerwony róg tylko przy części, którą da się zlecić — bez złomu %s, ze złomem %s, przy zajętych miejscach %s" % corner.slice(0, 3),
+		corner == [false, true, false, true] and Scrap.LAB_SLOTS == 2)
+	var coil := "lr7_coil"
+	ui._pick_opt(ui._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"])).find(coil))
+	var advice: Array = []
+	for step: Array in [["schematics", {coil: true}], ["chain", {coil: true}], ["lathe", [coil]], ["parts", {coil: true}]]:
+		Scrap.set(step[0], step[1])
+		ui._act()
+		advice.append(ui._msg.text)
+	check("pracownia: rada dla części po badaniu — schemat, kolejka, tokarka, gotowa: %s" % [advice], advice == [tr("Already researched — make it on the lathe downstairs."),
+		tr("The lathe takes it when a slot is free") + ".", tr("On the lathe — ready after the next mission."), tr("Already known — fit it at the workshop bench.")])
+	ui.close()
+	for k: String in keep:
+		Scrap.set(k, keep[k])
+	Scrap.changed.emit()
+
 func _lab_lathe() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	var samples0 := Scrap.samples
