@@ -12,6 +12,7 @@ const MOVE_ONLY := 1 << 7        ## rama okna i kratka szybu: zatrzymuje tylko r
 const SOUND := 1 << 8            ## cała szyba: tłumi dźwięk (audio_director.gd)
 const FIRE := 1 << 9             ## mur ognia (fire_patch.gd): widzą go tylko wrogowie z flagą `fire_shy`
 const SUPPORT := 1 << 10         ## stemple: cel pocisków poza maskami ruchu
+const BARS := 1 << 11            ## opuszczona krata areny (arena_gate.gd): zatrzymuje skrzynie i beczki, postacie zatrzymuje jej MOVE_ONLY
 
 ## Numery bitów dla `set_collision_mask_value` i `set_collision_layer_value` (liczone od 1).
 const ENEMY_BIT := 3

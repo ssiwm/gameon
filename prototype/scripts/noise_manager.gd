@@ -84,8 +84,9 @@ var last_tremor_tag := ""
 var tremor_serial := 0
 var _tremor_frame := -1
 var stalker_awake := false           ## stan progów hałasu, rzeczywisty pościg zwraca hunting()
-## Serwer: walka w hali Żyły przed fazą 3 (`VEIN_PLAN.md` §12) — hałas nie budzi Stalkera, a obudzony wcześniej wraca do legowiska.
-## Ustawia mission.gd przy starcie walki, zdejmuje krzyk fazy 3, śmierć Żyły i każdy restart (`reset_mission`).
+## Serwer: walka w zamkniętej arenie — hałas nie budzi Stalkera, obudzony wcześniej wraca do legowiska, a Dyrektor nikogo nie przysyła.
+## Hala Żyły przed fazą 3 (`VEIN_PLAN.md` §12): ustawia mission.gd przy starcie walki, zdejmuje krzyk fazy 3 i śmierć Żyły. Pompownia 1.2:
+## tak długo, jak krata jest opuszczona (`arena_gate.gd`). Każdy restart zdejmuje to od razu (`reset_mission`).
 var stalker_hold := false
 
 # Przesterowanie: ładunek startuje w misji, regeneruje się, max 3 (GDD §8.4)

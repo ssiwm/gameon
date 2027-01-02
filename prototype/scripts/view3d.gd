@@ -95,6 +95,7 @@ const PipeAhead := preload("res://scripts/pipe_ahead.gd")
 const PipeLooks := preload("res://scripts/pipe_looks.gd")
 const LoadSlice := preload("res://scripts/load_slice.gd")
 const LampCords3D := preload("res://scripts/lamp_cords3d.gd")
+const ArenaGate3D := preload("res://scripts/arena_gate3d.gd")
 
 const PX := Level3D.PX
 const FOV := 40.0
@@ -2096,7 +2097,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["front_edge", func() -> void: await _with_patch(pair, 1, func() -> void: Forest3D.build_front_edge(root, rows))],
 		["deco", func() -> void:
 			_build_deco(root)
-			_build_lamp_cords(root, rows)],
+			_build_lamp_cords(root, rows)
+			_arena_gate = ArenaGate3D.build(root, _level.get("arena_gate") if _level != null else null, LAYER_WORLD)],
 		["oil_spills", func() -> void: await _build_oil_spills(root, rows)],
 		["fog_volumes", func() -> void: Atmos3D.build_fog_volumes(root, rows, 0.02 if hub else 0.035)],
 		["front", func() -> void:
@@ -6792,6 +6794,7 @@ const LAMP_SWAY_DAMP := 1.0              ## tłumienie wahań [1/s] — po grana
 const LAMP_SWAY_MAX := 0.55              ## największe wychylenie [rad] (ok. 30°)
 var _lamp_sway := {}                     ## id lampy → [lampa (Node2D), kąt, prędkość kątowa]
 var _lamp_cords: LampCords3D             ## kable lamp bieżącej mapy (pod `_geo`) albo null
+var _arena_gate: ArenaGate3D             ## krata w bramie areny bieżącej mapy (pod `_geo`) albo null
 
 ## Kable lamp mapy (`lamp_cords3d.gd`): razem z geometrią, bo lampy stoją od startu mapy.
 func _build_lamp_cords(root: Node3D, rows: Array) -> void:
@@ -6808,6 +6811,8 @@ func kick_lamps(pos: Vector2, radius: float, strength := 1.0) -> void:
 	if Settings.fx_mult() <= 0.0:
 		return
 	var reach := radius * 4.0 + 120.0
+	if is_instance_valid(_arena_gate):
+		_arena_gate.kick(pos, reach, strength)
 	for n in get_tree().get_nodes_in_group("lamps"):
 		if not (n is Node2D) or (n as Node).is_queued_for_deletion():
 			continue

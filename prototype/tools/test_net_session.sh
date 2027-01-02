@@ -41,6 +41,8 @@
 #     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
 # 19. Dołączanie w trakcie misji (tools/test_late_net.gd, audyt 2026-12-25): generator, sejf, drezyna, znajdźki, mina, ogień, dym i flara jak u hosta,
 #     Trzoski Pijawki, a kto wszedł po misji, widzi raport, ale nie ma jej w swoim dzienniku.
+# 23. Krata pompowni 1.2 (tools/test_arena_gate_net.gd): opada u hosta i klienta, gdy obaj są w hali, zostaje w górze, gdy klient jest za bramą, odsuwa
+#     klienta spod siebie u niego i u hosta; dołączający zastaje ją opuszczoną i przez to się podnosi; po śmierci Rzeźnika wolna droga u wszystkich.
 # 20. Ruch sieci hosta (tools/net_traffic.sh, audyt 2026-12-25): kb/s do klienta na 1.2 w spokoju i w walce poniżej limitu, zasada odstępów
 #     net_rest.gd — zmiana od razu, 3 powtórzenia, potem coraz rzadziej.
 # 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
@@ -650,6 +652,23 @@ for r in host:late_host:"host: stan 1.2 ułożony, raport wysłany" late:late_c:
 	report:late_r:"dołączający po misji: raport drużyny bez cudzej misji w dzienniku" brood:late_brood:"dołączający na B1: Trzoski Pijawki z ich zdrowiem"; do
 	IFS=: read -r role file label <<< "$r"
 	grep -a -q "^\[LATE-NET\] $role PASS\s*$" "$LOG/$file.log" && ok "$label" || fail "$role: $(grep -a "\[LATE-NET\].*FAIL" "$LOG/$file.log" | head -4)"
+done
+
+echo "== krata pompowni =="
+rm -f "$LOG"/gate_*
+GATE="godot --headless --path . -s tools/test_arena_gate_net.gd --"
+$GATE --host --nobot --mission=z1_m2 --port=8989 --gatesig="$LOG/gate" --autoquit=240 >"$LOG/gate_host.log" 2>&1 &
+HOST=$!
+sleep 4
+$GATE --join=127.0.0.1 --port=8989 --gaterole=stay --autoquit=230 >"$LOG/gate_stay.log" 2>&1 &
+CLIENT=$!
+for _ in $(seq 480); do [ -f "$LOG/gate_shut" ] && break; kill -0 "$HOST" 2>/dev/null || break; sleep 0.25; done      # krata leży: teraz dołącza trzeci
+$GATE --join=127.0.0.1 --port=8989 --gaterole=late --autoquit=120 >"$LOG/gate_late.log" 2>&1
+wait $HOST $CLIENT
+for r in host:"host: krata opada z klientem w hali, czeka na tego za bramą, podnosi się po śmierci Rzeźnika" \
+	stay:"klient: ta sama krata z ruchem i dźwiękiem u siebie, odsunięty spod niej" late:"dołączający: zastaje kratę opuszczoną, wpuszcza go do hali"; do
+	IFS=: read -r role label <<< "$r"
+	grep -a -q "^\[GATE-NET\] $role PASS\s*$" "$LOG/gate_$role.log" && ok "$label" || fail "$role: $(grep -a "\[GATE-NET\].*FAIL" "$LOG/gate_$role.log" | head -4)"
 done
 
 echo "== ruch sieci hosta =="

@@ -925,6 +925,13 @@ jobs:
             if grep -a -q -E "SCRIPT ERROR|Parse Error" "shots/contact-$m.log"; then echo "$m: błąd skryptu"; rc=1; fi
           done
           exit $rc
+      - name: Krata pompowni 1.2 — kiedy opada i się podnosi, kogo zatrzymuje, model i dźwięk równo z ruchem, bot za bramą (test_arena_gate.gd)
+        run: |
+          gate() { godot --headless --fixed-fps 60 --path prototype -s tools/test_arena_gate.gd -- --host --mission=z1_m2 --view3dheadless "$@"; }
+          ( gate --nobot --port=24979 > shots/arena-gate.log 2>&1 ) & ( gate --part=bot --port=24980 > shots/arena-gate-bot.log 2>&1 ) & wait
+          grep -a -h -E "ARENA-GATE|SCRIPT ERROR|Parse Error" shots/arena-gate.log shots/arena-gate-bot.log
+          for f in arena-gate arena-gate-bot; do grep -a -q "^\[ARENA-GATE\] PASS$" shots/$f.log; done
+          if grep -a -q -E "SCRIPT ERROR|Parse Error" shots/arena-gate.log shots/arena-gate-bot.log; then exit 1; fi
       - name: Kolejka shaderów w tle (test_pipe_queue.gd)
         run: |
           godot --headless --path prototype -s tools/test_pipe_queue.gd 2>&1 | tee shots/pipe-queue.log

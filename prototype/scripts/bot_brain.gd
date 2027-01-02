@@ -193,9 +193,14 @@ func tick(delta: float) -> void:
 			goal_x = downed.global_position.x
 	elif has_path:
 		goal_x = _bot_follow_path()
+	# krata areny opadła między nim a celem (graf A* jej nie zna): bot staje przed nią i strzela przez pręty, zamiast na nią skakać
+	var bars := goal_x
+	for g in _p.get_tree().get_nodes_in_group("arena_gates"):
+		goal_x = g.stand_x(_p.global_position, goal_x)
+	var barred := goal_x != bars
 	var dx := goal_x - _p.global_position.x
 	var dy := _bot_target_pos.y - _p.global_position.y
-	var done := on_deck or _bot_path_i >= _bot_path.size()
+	var done := on_deck or barred or _bot_path_i >= _bot_path.size()
 	var dead_zone := 8.0 if done else 3.0
 	if at_post:
 		# Przy osłonie i pompowaniu tolerancja 8 px zjadałaby odstęp od gracza.

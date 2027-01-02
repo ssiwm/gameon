@@ -1074,6 +1074,14 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 		var sz := xf.basis.get_scale()
 		walls += int(absf(sz.x - Building3D.WALL) < 0.001 and sz.y > 1.0)
 	_check(walls >= 4, "%s: za mało odcinków ścian szczytowych 0,4 m (%d)" % [name, walls])
+	# ściana tylna dochodzi do ściany szczytowej także za bramą, drzwiami i oknem (do 1.7.1150 w rogu budynku była szpara 0,9 m)
+	for o: Dictionary in b["open"]:
+		var side := float(int(o["side"]))
+		var xi := (float(c0) * T if side < 0.0 else float(c1 + 1) * T) - side * Building3D.WALL
+		for r in range(int(o["rt"]), int(o["rb"]) + 1):
+			for d: float in [0.02, T - Building3D.WALL - 0.02]:
+				var at := Vector3(xi - side * d, -(float(r) + 0.5) * T, -Level3D.DEPTH_BACK + 0.1)
+				_check((p["back"] as Array).any(func(xf: Transform3D) -> bool: return _box_aabb(xf).has_point(at)), "%s: szpara w ścianie tylnej za otworem „%s” (wiersz %d)" % [name, o["kind"], r])
 	_check(not (p["cut"] as Array).is_empty(), "%s: brak przekroju budynku" % name)
 	# skrzydła drzwi i bram: w obrysie budynku (z od lica ściany tylnej do przekroju), bez przenikania pilastrów, cokołu, ościeżnic, muru i okien;
 	# pilastry i słupy nie wchodzą w okna (przegląd budynków 2026-11-17: skrzydło w pilastrze, brama hali 0,5 m za ścianą tylną)

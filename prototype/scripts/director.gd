@@ -168,7 +168,8 @@ func _can_spawn_now() -> bool:
 	var main := get_tree().current_scene
 	var mission = main.get("mission") if main != null else null
 	# 0 = OBJECTIVE (mission.gd Phase) — boss i ekstrakcja mają własny rytm
-	return mission != null and int(mission.phase) == 0 and not NoiseMgr.safe_zone       # kryjówka (safe_zone) jest wolna od wrogów
+	# kryjówka (`safe_zone`) jest wolna od wrogów, a w zamkniętej arenie (`stalker_hold`) drużyna bije się tylko z tym, kto w niej jest
+	return mission != null and int(mission.phase) == 0 and not NoiseMgr.safe_zone and not NoiseMgr.stalker_hold
 
 # ---------------------------------------------------------------- wędrowcy
 

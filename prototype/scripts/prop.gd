@@ -68,7 +68,7 @@ func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("props")
 	collision_layer = Layers.OBJECT
-	collision_mask = Layers.FLOOR | Layers.OBJECT
+	collision_mask = Layers.FLOOR | Layers.OBJECT | Layers.BARS
 	mass = 4.0 if kind == "crate" else 3.0
 	hp = max_hp()
 	var mat := PhysicsMaterial.new()

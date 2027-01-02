@@ -5,7 +5,7 @@ extends SceneTree
 const Layers := preload("res://scripts/layers.gd")
 const SCENES := {"player": [Layers.PLAYER, Layers.BODY], "bot_companion": [Layers.PLAYER, Layers.BODY], "enemy": [Layers.ENEMY, Layers.BODY],
 	"boss": [Layers.ENEMY, 0], "nest": [Layers.ENEMY, 0], "stalker": [Layers.ENEMY, 0]}
-const NAMES := {"WORLD": 1, "PLAYER": 2, "ENEMY": 3, "PLATFORM": 5, "OBJECT": 6, "DEBRIS": 7, "MOVE_ONLY": 8, "SOUND": 9, "FIRE": 10, "SUPPORT": 11}
+const NAMES := {"WORLD": 1, "PLAYER": 2, "ENEMY": 3, "PLATFORM": 5, "OBJECT": 6, "DEBRIS": 7, "MOVE_ONLY": 8, "SOUND": 9, "FIRE": 10, "SUPPORT": 11, "BARS": 12}
 var _fails := 0
 
 func _check(what: String, ok: bool) -> void:

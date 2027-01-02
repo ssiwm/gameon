@@ -120,6 +120,9 @@ const DOORS := {
 	216: {"mat": "metal", "start": "broken"}, 246: {"mat": "metal"},
 	280: {"mat": "steel"},
 }
+## Krata w zachodniej bramie pompowni (`arena_gate.gd`, od 1.7.1151): opada, gdy Rzeźnik walczy, a wszyscy ludzie są w hali; podnosi się po jego
+## śmierci, w ciszy i gdy ktoś jest na zewnątrz. `col` — kolumna bramy, `rows` — wiersze otworu, `hall` — wnętrze [c0, r0, c1, r1].
+const ARENA_GATE := {"col": 216, "rows": [22, 25], "hall": [217, 17, 245, 25], "foe": "rzeznik"}
 const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
 ## Strefa wydobycia (DESTRUCTION_PLAN.md D5 część 3, od 1.7.505): zasypana piwnica ze żwirem za zamurowaną skrytką „q” na zachód od
 ## podziemnej hali — wchodzi się tylko przez rozbite przejście, z boku drogi do generatorów.

@@ -355,6 +355,7 @@ gest i długość syntezy, głośność = zmierzona głośność syntezy); 23 wy
 | `heart_fast_loop`, `heart_slow_loop` | z nagrań | „lub” i „dub” ze stetoskopu ułożone w tempie 132 i 74 uderzeń/min |
 | `amb_air`, `amb_drips` | z nagrań | szum wentylacji, krople w jaskini (pętle stereo 10–12 s); `amb_machine` (pompa z buczeniem, grała wszędzie) usunięta w 1.7.577 |
 | `alarm_bell` | synteza (bez kandydata) | w bibliotece nie ma dzwonu kościelnego; zostają też `mine_beep`, `radio_static`, sygnały UI i muzyka |
+| `gate_fall`, `gate_slam`, `gate_lift` (krata pompowni, 1.7.1151) | **czeka na odsłuch** | spadek: zapadka drzwi, łańcuch i terkot kadłuba narastające z prędkością; uderzenie: zardzewiały metal, blachy i płyta z kowadła, po nim łańcuchy; wciągarka: silnik kosiarki o 9 półtonów niżej, skrzyp i zapadka w rytmie zębów. Do czasu decyzji gra wersja z nagrań |
 
 Pułapka pomiaru: pętle ambientu są stereo i synteza osiąga w nich cel nominalny — mierzyć surowe kanały, nie zmiksowane do mono (zaniża
 o 2–5 dB). Pętle z pojedynczymi szczytami (krople, stetoskop, trzaski) dostają limiter przed `finalize`, inaczej true-peak dławi głośność.
