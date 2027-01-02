@@ -19,7 +19,8 @@ extends RefCounted
 ##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek, Ślepiec) śledzi cel
 ##             do ostatniej chwili (enemy_pack.gd AIM_LOCK)
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
-##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
+##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd);
+##             `run` — co najmniej tyle px przebiega na każdym poziomie trudności (Rzeźnik: od cokołu do cokołu w pompowni 1.2 i kafel zapasu)
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
@@ -223,7 +224,7 @@ const DEFS := {
 		"frontal": true, "stop_gap": 16.0, "front_gap": 0.0, "charge_face": true, "shove_props": true,
 		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0, "alert": 0.75, "alert_gesture": "butcher_roar",
 		"behavior": "bruiser", "elite": true, "armor": 4.0, "stun_resist": true, "throws": false, "breaks_barricades": true, "claw_barricade": 30.0, "climbs_out": true, "sheet": "wolek",
-		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2,
+		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "run": 288.0, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2,
 			"accel": 0.28, "skid": 0.55, "knock": 260.0, "recover": 0.45, "hit_r": 18.0, "clip": "charge_butcher"},
 		"poise": {"max": 70.0, "leak": 16.0, "daze": 0.9, "immune": 5.0},
 		"color": Color(0.5, 0.35, 0.33), "size": Vector2(26, 36), "hurt_h": 44.0, "knock": 8.0, "knock_mult": 0.05, "head": 0.2,

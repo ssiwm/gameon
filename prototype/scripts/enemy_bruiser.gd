@@ -329,7 +329,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			if sp_t <= 0.0:
 				e._sp = 2
 				charge_t = 0.0
-				sp_t = _c("time", CHARGE_TIME) + _c("accel", 0.0) * (1.0 - CHARGE_START) * 0.5    # rozpęd zjada drogę — szarża trwa o tyle dłużej
+				sp_t = charge_time()
 				sp_duration = sp_t
 				e.winding = false
 				e.visual_attack(charge_clip())
@@ -375,6 +375,12 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 				e.velocity.x = 0.0
 			return true
 	return false
+
+## Ile sekund trwa szarża: `charge.time`, ale zawsze dość, żeby przebiec `charge.run` px. Prędkość zależy od poziomu trudności, więc na łatwym
+## Rzeźnik przebiegał w tym samym czasie mniej i w pompowni stawał kilkanaście px przed cokołem, bez ogłuszenia (1.7.1153).
+func charge_time() -> float:
+	var full := float(e._def["speed"]) * Difficulty.m("enemy_speed") * _c("mult", CHARGE_MULT)
+	return maxf(_c("time", CHARGE_TIME), _c("run", 0.0) / full) + _c("accel", 0.0) * (1.0 - CHARGE_START) * 0.5       # rozpęd zjada drogę — szarża trwa o tyle dłużej
 
 ## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna.
 func charge_ramp() -> float:
