@@ -44,6 +44,8 @@ const MU := 0.7                        ## tarcie kul cząstek (Coulomb w PBD): r
 const SLEEP_MOVE := 0.012              ## m: ciało w spoczynku — żadna cząstka nie odeszła dalej od położenia sprzed SLEEP_TIME s (drgania styku
                                        ## PBD z gruntem rzędu milimetrów nie budzą, powolne pełzanie — tak)
 const SLEEP_TIME := 0.3                ## s spoczynku do uśpienia (enemy3d.gd zamraża wtedy pozę)
+const FALL_GAP := 0.08                 ## m: noga z takim luzem pod kulą cząstki…
+const FALL_SPEED := 0.1                ## m/s: …i z taką prędkością w dół jeszcze opada (`leg_falling`)
 const CELLS_TTL := 0.3                 ## s ważności zapamiętanych kafli (zniszczenia zmieniają mapę rzadko)
 const NEAR_PAD := 0.3                  ## m zapasu pudła przy szukaniu sąsiednich zwłok
 const MATCH_ITERATIONS := 3            ## obrót tułowia: iteracje Müllera (start z poprzedniego obrotu)
@@ -136,12 +138,13 @@ class Space extends RefCounted:
 		near(null, AABB())
 		return _bodies.size()
 
-## Zestawy kości. Tułów: [staw, promień m]. Łańcuch: [kości od stawu tułowia, promienie kolejnych cząstek, stożek rad].
+## Zestawy kości. Tułów: [staw, promień m]. Łańcuch: [kości od stawu tułowia, promienie kolejnych cząstek, stożek rad]. Nogi (`legs`): stawy
+## tułowia, od których się zaczynają.
 ## Promienie dla ciała o wysokości `ref` m (skalowane wysokością modelu). Kość obracana przez łańcuch ma w poddrzewie tylko
 ## dalszą część tego łańcucha, więc ramiona nie ciągną za sobą głowy ani odwrotnie.
 const RIGS := {
 	"mixamo": {
-		"prefix": "mixamorig_", "ref": 1.8,
+		"prefix": "mixamorig_", "ref": 1.8, "legs": ["LeftUpLeg", "RightUpLeg"],
 		"torso": [["Hips", 0.13], ["Spine1", 0.14], ["Neck", 0.08], ["LeftArm", 0.07], ["RightArm", 0.07], ["LeftUpLeg", 0.09], ["RightUpLeg", 0.09]],
 		"chains": [
 			[["Neck", "Head"], [0.11], 0.32],
@@ -152,7 +155,7 @@ const RIGS := {
 		],
 	},
 	"trzosek": {
-		"prefix": "tripo__", "ref": 1.2,
+		"prefix": "tripo__", "ref": 1.2, "legs": ["0_Left_Limb_0", "0_Right_Limb_0", "1_Left_Limb_0", "1_Right_Limb_0"],
 		"torso": [["Spine_0", 0.15], ["Spine_3", 0.15], ["Spine_4", 0.1], ["Tail_0", 0.08], ["0_Left_Limb_0", 0.07], ["0_Right_Limb_0", 0.07],
 				["1_Left_Limb_0", 0.08], ["1_Right_Limb_0", 0.08]],
 		"chains": [
@@ -165,7 +168,7 @@ const RIGS := {
 		],
 	},
 	"lupacz": {
-		"prefix": "", "ref": 0.98,
+		"prefix": "", "ref": 0.98, "legs": ["UpperArm.L", "UpperArm.R", "Thigh.L", "Thigh.R"],
 		"torso": [["Hips", 0.16], ["Chest", 0.17], ["Neck", 0.1], ["Tail", 0.08], ["UpperArm.L", 0.08], ["UpperArm.R", 0.08], ["Thigh.L", 0.08], ["Thigh.R", 0.08]],
 		"chains": [
 			[["Neck", "Head"], [0.12], 0.2],
@@ -242,6 +245,7 @@ var cone := PackedFloat32Array()         ## rad: odchylenie odcinka od kierunku 
 var reach := PackedFloat32Array()        ## m: środek kuli końca łańcucha przesunięty wzdłuż odcinka (głowa, dłoń z pazurami, palce stóp)
 var rigid := PackedInt32Array()          ## cząstki tułowia
 var links := PackedInt32Array()          ## cząstki łańcuchów od tułowia do końca (kolejność obracania kości)
+var legs := PackedInt32Array()           ## …w tym nogi (RIGS `legs`)
 var chain_of := PackedInt32Array()       ## łańcuch cząstki (−1: tułów)
 var chain_root := PackedInt32Array()     ## staw tułowia, od którego zaczyna się łańcuch
 ## Punkty skóry w fizyce (`fit_skin`), sztywno związane z kością (główna kość próbki otoczki enemy3d.gd). Odcinek kończyny (`tip_seg`:
@@ -354,6 +358,8 @@ func _init(kind_name: String, sk: Skeleton3D, kick: Vector3, height: float, worl
 			if b < 0:
 				break
 			links.append(bones.size())
+			if String(names[0]) in (rig["legs"] as Array):
+				legs.append(bones.size())
 			joints.append(bones[p])
 			_particle(b, p, float((chain[1] as Array)[k - 1]) * s, float(chain[2]))
 			chain_of[bones.size() - 1] = chain_id
@@ -707,6 +713,17 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		_still += dt
 	asleep = _still >= SLEEP_TIME
 	_publish()
+
+## Ciało oparło się o stopień albo ścianę i leży na równym gruncie (bez uskoku): klip upadku o tym nie wie, więc układają je dopiero styki.
+func propped() -> bool:
+	return int(contacts["wall"]) > 0 and not edge
+
+## Noga jeszcze opada: jej cząstka jest bez styku, z wolnym miejscem pod spodem i wciąż w ruchu w dół. Trzymana stawem albo oparta już się nie rusza.
+func leg_falling() -> bool:
+	for i in legs:
+		if touched[i] == 0 and vel[i].y < -FALL_SPEED and pos[i].y - radius[i] - ground_y(pos[i]) > FALL_GAP:
+			return true
+	return false
 
 ## Uwięź (`tether`): środek tułowia w poziomie (x, z układu gruntu) najdalej `tether` od środka pozy animowanej `c0`, a w pionie najniżej
 ## `tether_drop` pod nim; nadmiar cofa całe ciało, a prędkość z tego cofnięcia (przed kolizjami — ściana wygrywa) gasi ruch na zewnątrz

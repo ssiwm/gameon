@@ -3307,6 +3307,8 @@ const RAG_REST_MAX := 0.9                  ## s po upadku: zwłoki oparte o grun
                                            ## osiadania to centymetry); ciało w locie (spada z kładki) leci dalej
 const RAG_REST_SPEED := 0.6               ## m/s: wymuszony spoczynek (RAG_REST_MAX) tylko przy wolniejszym tułowiu — ciało spadające z pomostu
                                            ## i ocierające się kończyną o krawędź nie zastyga w powietrzu (opadająca ręka zastygnięcia nie wstrzymuje)
+const RAG_LEG_WAIT := 1.8                 ## s po upadku: najdłużej tyle zwłoki oparte o stopień albo ścianę (`Ragdoll.propped`) czekają na nogę, która jeszcze
+                                           ## opada — klękały tam i zastygały z goleniami w powietrzu, zanim te położyły się na podłodze
 const RAG_FALL_MAX := 4.0                 ## s po upadku: najpóźniej wtedy zaczyna się leżenie zwłok, nawet jeśli ragdoll jeszcze nie zastygł
                                            ## (ciało spadające daleko za mapę nie wisi w nieskończoność)
 const RAG_PULL := 0.25                     ## m: przy uskoku (ragdoll `edge`) otoczka ściąga ciało w dół tylko z tej wysokości nad podporą — wyżej
@@ -3371,6 +3373,10 @@ var _weapon_points := {}                     ## te same próbki jako punkty w pr
 var _rest_points := PackedVector3Array()     ## punkty broni zwłok, które szukają podpory (`_mark_blade_edge`)
 static var _blade_points: Dictionary = {}    ## rodzaj + model → skrajne punkty broni `_blade[3]`
 static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`, `_rest_points`]
+var _light_skin := PackedByteArray()         ## 1 — próbka `_hull`, na której nie stoją zwłoki oparte o stopień albo ścianę: broń i ogon (`_weapon_skin`) oraz tkanina (`_mark_light_skin`)
+var _cloth := PackedInt32Array()             ## próbki `_hull` na tej tkaninie (`_lay_cloth`)
+const CLOTH_TRIES := 4                       ## najwyżej tyle razy na klatkę łańcuchy tkaniny idą w górę (zwykle wystarczają dwa)
+static var _light_cache: Dictionary = {}     ## klucz otoczki → [`_light_skin`, `_cloth`]; poza `skin_caches`, bo liczy ją dopiero pierwsza śmierć (do 0,4 ms na rodzaj), a nie `setup`
 var _blade_len := 0.0                        ## m modelu: od kości dłoni do czubka broni
 const REST_NONE := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 var _rest_lay := REST_NONE                   ## ułożenie dłoni z bronią zwłok w poprzedniej klatce (układ wroga); REST_NONE — jeszcze nie
@@ -7529,6 +7535,8 @@ func _ragdoll_step() -> void:
 		_rag_drop_v = _rag_drop_v + 9.81 * _pose_dt if lift < 0.0 else 0.0
 		lift = maxf(lift, -_rag_drop_v * _pose_dt)
 		_tilt.position += frame.basis.y * lift
+	if _ragdoll.propped() and _spec.has("skirt"):
+		_lay_cloth()
 	_rest_blade()                                # po podparciu skóry (broni nie liczy): inaczej podniesione ciało zabrałoby tasak w powietrze
 
 ## Przejście z pozy z chwili śmierci w pozę upadku (DEATH_BLEND), potem rozpęd, ragdoll i spoczynek (`_finish_death_pose`).
@@ -7666,9 +7674,11 @@ func _hull_lowest_in(frame: Transform3D, fast := false, ground: Ragdoll = null) 
 		if lowest < RAG_STALE:
 			return lowest
 		lowest = INF
+	# broń zwłok leży sama (`_rest_blade`), nie podpiera ciała; tkanina — gdy ciało oparło się o stopień albo ścianę
+	var light := _light_skin if _ragdoll != null and _ragdoll.propped() and _light_skin.size() == _hull.size() else _weapon_skin
 	if not fast and ground == null:
-		return skin.lowest(_weapon_skin)
-	var ys := skin.heights(_weapon_skin)             # broń zwłok leży sama (`_rest_blade`), nie podpiera ciała
+		return skin.lowest(light)
+	var ys := skin.heights(light)
 	for i in ys.size():
 		if ground != null and ys[i] != INF:
 			ys[i] -= ground.ground_y(skin.at(i))
@@ -7687,6 +7697,37 @@ func _hull_lowest_in(frame: Transform3D, fast := false, ground: Ragdoll = null) 
 			_rag_cand.append(i)
 	return lowest
 
+## Próbki otoczki, na których nie stoją zwłoki oparte o stopień albo ścianę (`_light_skin`): broń, ogon i tkanina SPEC `skirt`. Klip kładzie ciało
+## płasko, a tu tułów zostaje wyżej, obrócony, i wciska rąbek pod kolana: liczony jak ciało trzymał Rzeźnika przy stopniu do 0,46 m nad ziemią,
+## a Kapłana pod ścianą do 1,2 m. Tkaninę kładzie na podłodze `_lay_cloth`.
+func _mark_light_skin(mains: PackedInt32Array) -> void:
+	if not _light_cache.has(_hull_key):
+		var marks := PackedByteArray()
+		marks.resize(_hull.size())
+		marks.fill(0)
+		var cloth := PackedInt32Array()
+		var skirt := String((_spec.get("skirt", {}) as Dictionary).get("name", ""))
+		for i in marks.size():
+			if skirt != "" and String(_sk.get_bone_name(mains[i])).begins_with(skirt + "_"):
+				cloth.append(i)
+				marks[i] = 1
+			elif i < _weapon_skin.size() and _weapon_skin[i] == 1:
+				marks[i] = 1
+		_light_cache[_hull_key] = [marks, cloth]
+	_light_skin = _light_cache[_hull_key][0]
+	_cloth = _light_cache[_hull_key][1]
+
+## Tkanina SPEC `skirt` zwłok opartych o stopień albo ścianę na podłodze, a nie pod nią: tułów obrócony fizyką wciskał ją w grunt już po
+## `_chains_above_floor`, a brzeg płata jest grubszy niż jego kości, więc łańcuchy idą w górę, aż się zmieści.
+func _lay_cloth() -> void:
+	var up := 0.0
+	for n in CLOTH_TRIES:
+		_chains_above_floor(up)
+		var deep := -_skin_in(global_transform.affine_inverse() * _sk.global_transform).lowest_of(_cloth)
+		if deep <= 0.0:
+			return
+		up += deep
+
 ## Promienie ragdolla ze skóry w chwili śmierci (enemy_ragdoll.gd `fit_skin`): otoczka w układzie gruntu i główna kość każdej próbki.
 func _fit_ragdoll() -> void:
 	if _hull.is_empty():
@@ -7701,6 +7742,7 @@ func _fit_ragdoll() -> void:
 	var mains := _hull_mains()
 	# metrowe ostrze liczone jak skóra dłoni podpierało rękę: prawa leżała na plecach zwłok, a tasak sterczał w górę (`_weapon_skin`)
 	_ragdoll.fit_skin(_sk, to, points, mains, _death_skip, _weapon_skin)
+	_mark_light_skin(mains)
 	_rag_cand.clear()
 
 ## Powrót do życia (respawn / reset wroga).
@@ -9982,7 +10024,7 @@ var _sink_y := 0.0
 
 ## Droga hamowania z malejącą prędkością. Po osiadaniu wystarcza sam zegar wygaszenia.
 ## Rozpęd ciała, ragdoll i spoczynek: zwłoki zastygają po upadku, gdy fizyka usnęła (najpóźniej RAG_REST_MAX s po nim, jeśli
-## leżą na czymś).
+## leżą na czymś; oparte o stopień albo ścianę czekają jeszcze na opadającą nogę, do RAG_LEG_WAIT s).
 func _finish_death_pose() -> void:
 	var travel := clampf(_dead_t / 0.46, 0.0, 1.0)
 	_tilt.position.x += _death_slide * travel * (2.0 - travel)
@@ -9992,7 +10034,8 @@ func _finish_death_pose() -> void:
 	_apply_ragdoll()
 	var settle := _calm_t()
 	var calm := _ragdoll == null or not _ragdoll.valid() or _ragdoll.asleep \
-			or (_dead_t >= settle + RAG_REST_MAX and _ragdoll.touched.has(1) and _ragdoll.torso_speed < RAG_REST_SPEED)
+			or (_dead_t >= settle + RAG_REST_MAX and _ragdoll.touched.has(1) and _ragdoll.torso_speed < RAG_REST_SPEED
+					and (_dead_t >= settle + RAG_LEG_WAIT or not (_ragdoll.propped() and _ragdoll.leg_falling())))
 	_death_rest = _dead_t >= settle + 0.10 and calm and not (_rest_moves and _dead_t < settle + REST_BLADE_WAIT)
 	if _death_rest:
 		_rest_at = minf(_rest_at, _dead_t)
@@ -13053,14 +13096,14 @@ func _drape_hair() -> void:
 ## Łańcuchy `springs` nad podłogą także bez sprężyn (niska jakość) i jako cel sprężyn: kość, której koniec schodzi pod grunt, obraca się
 ## wokół swojej głowy w przód modelu na wierzch gruntu. Dół szaty wisi z bioder, więc w klęku snu wchodził 0,2 m w podłogę; położony
 ## w tył albo za nogą i tak schodził pod grunt (to rura wokół kości, przód i tył szaty wychodzą wtedy w dół), w przód — szata
-## przed kolanami na ziemi, skóra nad podłogą.
-func _chains_above_floor() -> void:
+## przed kolanami na ziemi, skóra nad podłogą. `up`: o tyle m wyżej.
+func _chains_above_floor(up := 0.0) -> void:
 	var list: Array = _spring_list()
 	if list.is_empty() or not is_inside_tree():
 		return
 	var g := _sk.global_transform
 	# Grubszy brzeg szaty potrzebuje zapasu także między punktami łańcucha.
-	var floor_y := global_position.y + (0.045 if _dead and kind == "kaplan" else 0.02)
+	var floor_y := global_position.y + up + (0.045 if _dead and kind == "kaplan" else 0.02)
 	var fwd := Vector3(g.basis.x.x, 0.0, g.basis.x.z).normalized()           # przód modelu to +X szkieletu
 	var axis := g * _gp(_b["Hips"]).origin if _b.has("Hips") else global_position
 	for s in list:
@@ -13100,7 +13143,7 @@ func _chains_above_floor() -> void:
 				continue
 			var d := tip - head
 			var l := d.length()
-			var drop := clampf(head.y - floor_y, 0.0, l)
+			var drop := clampf(head.y - floor_y, -0.9 * l if up > 0.0 else 0.0, l)
 			var want := dir * sqrt(l * l - drop * drop) + Vector3.DOWN * drop
 			var q := Quaternion((g.basis.inverse() * d).normalized(), (g.basis.inverse() * want).normalized())
 			_set_global_basis(i, Basis(q) * _gp(i).basis)
