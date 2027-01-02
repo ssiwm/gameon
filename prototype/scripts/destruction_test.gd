@@ -27,7 +27,7 @@ extends "res://scripts/stalker_test.gd"
 ##    ranią, kilof rozbija; deski `%` — kula nie, maczeta, śrut i pazury tak, wzrok zasłaniają; Trzosek, którego ślad jest za deskami, dobija się
 ##    do nich z swojej strony; szarża Wołka łamie deski, Rzeźnika — nie kratkę (rozbieg przez deski tak, przez kratkę nie); bot rąbie deski
 ##    razem z dowódcą, a kratki (maczeta) nie rusza.
-## 12. Dziury w deskach (D2). 13. Barykadowanie pustego otworu `:` (D2b).
+## 12. Dziury w deskach (D2). 13. Barykadowanie pustego otworu `:` (D2b) na mapie testowej t_mine (kampania ma go tylko tam, gdzie akurat pasuje).
 ## 14. Zawał (D3, support_beam.gd, level.gd `cave_in`) na mapie testowej t_mine: cały stempel `!` przepuszcza gracza i ma podpowiedź w pasku akcji.
 ##    Stempel trzyma strefę gruzu `^` obok; kula, śrut, wybuch i kilof go ranią,
 ##    maczeta nie; po złamaniu strefa zapada się po CAVE_DELAY s (nawigacja zamknięta, hałas), zwykły wróg ginie, Stalker i gracz lądują
@@ -50,7 +50,7 @@ extends "res://scripts/stalker_test.gd"
 ## 20. Wrogowie i bot przy ostrzale desek (S3): ostrzał ściąga Trzoska, który drapie barykadę i nie utyka (też przy szczelinie u dołu); bot
 ##     nie strzela przez deski, bez nich tak; Stalker przez barykadę z jednym pasem po jednym ciosie.
 ## 21. Drzwi budynków (DESTRUCTION_CONTENT_PLAN.md W1–W2): DOORS 1.2 i 1.3 w każdym wejściu budynku 3D (hala Żyły w otworze bramy z korzeni);
-##     bramy 1.2 na całą wysokość otworu, Rzeźnik mieści się tylko w wyważonej; metalowa brama pompowni (maczeta, kula, śrut i pazury nic,
+##     bramy 1.2 na całą wysokość otworu, Rzeźnik mieści się tylko w wyważonej; metalowa wschodnia brama pompowni (maczeta, kula, śrut i pazury nic,
 ##     komunikat; kilof i jeden granat wyważają, szarża rani), drewniana brama hali stacji (pasy: cios w dolny pas, szczelina dla dźwięku,
 ##     maczeta wyważa), zbrojone wstawione na próbę (tylko wybuch: dwa granaty albo jeden ładunek burzący), drewniane próbne (kule, śrut,
 ##     pazury), wyważone na starcie (wolne, bez desek), reset i punkt kontrolny bossa; szarże Wołka i Rzeźnika, Stalker na jedynej drodze.
@@ -119,8 +119,7 @@ func run(m: Node2D) -> void:
 	await _windows()
 	await _barriers()
 	await _holes()
-	await _barricade()
-	await _cave()
+	await _mine()
 	await _barrier_fixes()
 	await _tool_for_all()
 	await _shooting()
@@ -565,11 +564,19 @@ func _debris_ids() -> Dictionary:
 func _lamps() -> void:
 	var lamps := get_tree().get_nodes_in_group("mission_lamps")
 	var lamp: Node2D = level.mission_lamp_at(182, 31)           # legowisko Stalkera (numery lamp idą wg x)
-	check("lampy misji na 1.2: %d (znacznik I), zapalone, klosz w warstwie obiektów" % lamps.size(),
-		lamps.size() == 4 and lamp != null and lamps.all(func(l: Node) -> bool: return l.lit and l._light.enabled)
-		and lamp.get_node_or_null("Bulb") != null and int(lamp.get_node("Bulb").collision_layer) == 32)
+	check("lampy misji na 1.2: %d (znacznik I), zapalone, klosz jest celem kul, a ruchu nie zatrzymuje (warstwa SUPPORT)" % lamps.size(),
+		lamps.size() == 6 and lamp != null and lamps.all(func(l: Node) -> bool: return l.lit and l._light.enabled)
+		and lamp.get_node_or_null("Bulb") != null and int(lamp.get_node("Bulb").collision_layer) == Layers.SUPPORT and Layers.SUPPORT & (Layers.BODY | Layers.WALL) == 0)
 	if lamp == null:
 		return
+	# wysoka hala pompowni: lampy na długich kablach wiszą tam, gdzie ich znacznik, nad głową Rzeźnika z tasakiem (58 px); lampa przy niskim
+	# stropie (legowisko) dalej tuż pod nim
+	var hang: Array = []
+	for cell: Vector2i in [Vector2i(227, 21), Vector2i(236, 21)]:
+		var hl: Node2D = level.mission_lamp_at(cell.x, cell.y)
+		hang.append(26.0 * 16.0 - hl.bulb_pos().y - lamp.HIT_R if hl != null else -1.0)
+	check("lampy pompowni na długich kablach: klosz %s px nad podłogą (pod dachem byłby 148 px), lampa legowiska pod swoim stropem" % str(hang),
+		hang.all(func(h: float) -> bool: return h > 58.0 and h < 80.0) and level._is_solid(182, int(lamp.position.y / 16.0) - 1))
 	var space := level.get_world_2d().direct_space_state
 	var bulb: Vector2 = lamp.bulb_pos()
 	var fl := space.intersect_ray(PhysicsRayQueryParameters2D.create(bulb, bulb + Vector2(0.0, 400.0), 1 | 16))
@@ -971,6 +978,14 @@ func _holes() -> void:
 	mp = level.get_node_or_null(stash_name)
 	check("deski na 1.2: reset zabiera dziury i zamyka kafel dźwięku", mp != null and int(mp.hole_total) == 0 and level._is_sound_solid(col, row) and not level.sound_grid._open(cell))
 
+## Dolny kafel przegrody mapy (`wall_def`): tu patrzymy, czy przejście jest zamknięte.
+func _foot_cell(wd: Dictionary) -> Vector2i:
+	return Vector2i((wd.get("cells", [Vector2i(-1, -1)]) as Array)[0]) if not wd.is_empty() else Vector2i(-1, -1)
+
+## Gracz z dala od próby: nad skałą, poza wzrokiem i słuchem wrogów.
+func _away() -> void:
+	_place_player(Vector2(24.0, -2000.0))
+
 ## Nazwa przegrody z deskami (`PlanksN`) stojącej w kolumnie `col` bieżącej mapy ("" gdy brak).
 func _planks_at_col(col: int) -> String:
 	for c in level.get_children():
@@ -978,15 +993,15 @@ func _planks_at_col(col: int) -> String:
 			return String(c.name)
 	return ""
 
-## D2b — barykadowanie: pusty otwór `:` na 1.2 (dolny korytarz budynku z generatorem), deski ze skrzyń, złom z łupu bez desek, trzymanie [E]
+## D2b — barykadowanie: pusty otwór `:` na t_mine (niskie przejście, 3 kafle), deski ze skrzyń, złom z łupu bez desek, trzymanie [E]
 ## ~2 s na deskę (serwer: zasięg, koszt, hałas), komplet 3 desek, nadłamana deska się liczy, wróg w otworze blokuje, gracz w otworze
 ## wypchnięty na bliższą stronę, reset (wipe) i punkt kontrolny bossa, Stalker rozbija barykadę na jedynej drodze do hałasu.
 func _barricade() -> void:
 	var on := "Opening1"
 	var wd: Dictionary = level.wall_def(on)
-	var cell := Vector2i(243, 25)
+	var cell := _foot_cell(wd)
 	var spot: Node2D = level.get_node_or_null("Nail_" + on)
-	check("pusty otwór na 1.2: %s (znacznik :), %d kafle, na starcie wolny (bez węzła, nawigacja przechodzi), miejsce przybijania %s" % [on, int(wd.get("rows", 0)), str(spot != null)],
+	check("pusty otwór na t_mine: %s (znacznik :), %d kafle, na starcie wolny (bez węzła, nawigacja przechodzi), miejsce przybijania %s" % [on, int(wd.get("rows", 0)), str(spot != null)],
 		not wd.is_empty() and int(wd["rows"]) == 3 and level._opened_walls.has(on) and level.get_node_or_null(on) == null
 		and not level._wall_cells.has(cell) and spot != null and level.boards_of(on) == 0)
 	if wd.is_empty() or spot == null:
@@ -1077,7 +1092,7 @@ func _barricade() -> void:
 	level.plank_stock = 3
 	for k in 3:
 		level.nail_board(on)
-	_place_player(feet + Vector2(400, -2000))
+	_away()
 	var goal := feet + Vector2(120, 0)
 	var s: CharacterBody2D = await _smasher(feet + Vector2(-160, 0))
 	check("pełna barykada zamyka jedyną drogę z korytarza na wschód (%d deski, ścieżka %d punktów)" % [level.boards_of(on), (level.nav.find_path(s.global_position, goal) as Array).size()],
@@ -1177,18 +1192,22 @@ func _cave_path_through(a: Vector2, b: Vector2, rc: Rect2) -> bool:
 				return true
 	return false
 
-## Lista rozbitych / wolnych przegród zawiera tylko te, które są wolne od startu mapy: pusty otwór „:” (1.2 nie ma już strefy zawału „^”).
-## Otwarte na starcie 1.2: pusty otwór „:” i drzwi wyważone na starcie (`DOORS` z `"start": "broken"`, W2: wschodnie bramy hali stacji i pompowni).
+## Lista rozbitych / wolnych przegród zawiera tylko te, które są wolne od startu mapy. Na 1.2 to dwoje drzwi wyważonych na starcie (`DOORS`
+## z `"start": "broken"`, W2): wschodnia brama hali stacji i zachodnia pompowni; pustych otworów „:” i stref zawału „^” ta mapa nie ma.
 func _only_start_open(arr: Variant) -> bool:
 	var a := Array(arr)
 	a.sort()
-	return a == ["Door2", "Door4", "Opening1"]
+	return a == ["Door2", "Door3"]
 
-## Zawał sprawdzamy na mapie testowej t_mine (niskie przejście pod skałą); potem z powrotem 1.2 bez wrogów i Stalkera.
-func _cave() -> void:
+## Pusty otwór `:` i zawał sprawdzamy na mapie testowej t_mine (niskie przejście pod skałą); potem z powrotem 1.2 bez wrogów i Stalkera.
+func _mine() -> void:
 	level.load_map("t_mine")
 	await _frames(0.3)
+	_isolate()
 	check("mapa testowa zawału: %s, stempli %d" % [level.map_id, level.supports_total()], level.map_id == "t_mine" and level.supports_total() == 1)
+	await _barricade()
+	await _opening_bands()
+	await _opening_smash()
 	await _cave_body()
 	await _support_blast()
 	level.load_map("z1_m2")
@@ -1446,21 +1465,22 @@ func _doors() -> void:
 	var dws: Array = LevelScript.building_doorways(level.front, level._map)
 	var orig: Dictionary = level.doors.duplicate(true)
 	var all2 := dws.all(func(d: Dictionary) -> bool: return orig.has(int(d["col"])))
-	check("1.2: DOORS w każdym wejściu (%s): hala stacji brama drewniana, pompownia metalowa, wschodnie wyważone, bunkier łączności zbrojone (W2b)" % str(orig.keys()),
-		orig.size() == 5 and String(orig[280]["mat"]) == "steel" and all2 and String(orig[66]["mat"]) == "wood" and String(orig[216]["mat"]) == "metal"
-		and String((orig[100] as Dictionary).get("start", "")) == "broken" and String((orig[246] as Dictionary).get("start", "")) == "broken")
+	check("1.2: DOORS w każdym wejściu (%s): hala stacji brama drewniana, wschodnia wyważona; pompownia — zachodnia wyważona (wejście na arenę Rzeźnika), wschodnia metalowa zamknięta; bunkier łączności zbrojone (W2b)" % str(orig.keys()),
+		orig.size() == 5 and String(orig[280]["mat"]) == "steel" and all2 and String(orig[66]["mat"]) == "wood" and not (orig[66] as Dictionary).has("start")
+		and String((orig[100] as Dictionary).get("start", "")) == "broken" and String((orig[216] as Dictionary).get("start", "")) == "broken"
+		and String(orig[246]["mat"]) == "metal" and not (orig[246] as Dictionary).has("start"))
 	var defs: Array = level.door_defs()
 	check("1.2: przegrody Door1–Door5 od lewej (%s)" % ", ".join(defs.map(func(d: Dictionary) -> String: return "%s %s kol. %d, %d rz." % [d["name"], d["mat"], d["col"], d["rows"]])),
-		defs.size() == 5 and int(defs[0]["col"]) == 66 and int(defs[2]["col"]) == 216 and String(defs[0]["mat"]) == "wood" and String(defs[2]["mat"]) == "metal")
+		defs.size() == 5 and int(defs[0]["col"]) == 66 and int(defs[3]["col"]) == 246 and String(defs[0]["mat"]) == "wood" and String(defs[3]["mat"]) == "metal")
 	if defs.size() != 5:
 		return
 	var dw: Node2D = level.get_node_or_null("Door1")
-	var dm: Node2D = level.get_node_or_null("Door3")
+	var dm: Node2D = level.get_node_or_null("Door4")
 	var cw := int(defs[0]["col"])
-	var cm := int(defs[2]["col"])
+	var cm := int(defs[3]["col"])
 	var rb_w := int(defs[0]["rb"])
-	var rb_m := int(defs[2]["rb"])
-	var rows_m := int(defs[2]["rows"])
+	var rb_m := int(defs[3]["rb"])
+	var rows_m := int(defs[3]["rows"])
 	var gate_solid := func(c: int, rb: int, n: int) -> bool:
 		for k in n:
 			if not level._is_solid(c, rb - k):
@@ -1470,7 +1490,7 @@ func _doors() -> void:
 		dw != null and dm != null and rows_m == 4 and int(defs[0]["rows"]) == 4 and gate_solid.call(cw, rb_w, 4) and gate_solid.call(cm, rb_m, 4))
 	check("wyważone na starcie: bez węzła, przejście wolne, miejsce barykady (W4: %s, komplet %d desek)" % [level.nail_reason("Door2"), level.board_total("Door2")],
 		level.get_node_or_null("Door2") == null and level._opened_walls.has("Door2") and not level._is_solid(int(defs[1]["col"]), int(defs[1]["rb"]))
-		and level.nail_reason("Door2") in ["ok", "nomat"] and level.board_total("Door2") == 4 and level.get_node_or_null("Door4") == null)
+		and level.nail_reason("Door2") in ["ok", "nomat"] and level.board_total("Door2") == 4 and level.get_node_or_null("Door3") == null)
 	if dw == null or dm == null:
 		return
 	# wysocy wrogowie: najwyższe ciało (Rzeźnik) mieści się w wyważonej bramie, w zamkniętej nie
@@ -1490,21 +1510,21 @@ func _doors() -> void:
 	var rmz := _hit(dm, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", mc)
 	_hit(dm, Weapons.M83, 20.0, "bullet", mc)
 	_hit(dm, Weapons.SRUT8, 10.0, "bullet", mc)
-	var txt := String(Msg.live("barrier.Door3").get("text", ""))
+	var txt := String(Msg.live("barrier.Door4").get("text", ""))
 	check("metalowe: maczeta, kula i śrut bez ubytku HP (%.0f), komunikat „%s”" % [float(dm.hp), txt],
 		not bool(rmz.get("hit")) and float(dm.hp) == hp0 and hp0 == 220.0 and txt.contains("Metal door") and txt.contains("machete"))
-	Msg.withdraw("barrier.Door3")
+	Msg.withdraw("barrier.Door4")
 	check("metalowe: pazury Trzoska nic, szarża (Rzeźnik, Stalker barkiem) rani",
 		not bool(Combat.apply(dm, {"type": "claw", "amount": 4.0, "pos": mc, "dir": Vector2.RIGHT}).get("hit"))
 		and bool(Combat.apply(dm, {"type": "charge", "amount": 20.0, "pos": mc, "dir": Vector2.RIGHT, "src": "stalker"}).get("hit")))
 	level.reset_breakables()
 	await _frames(0.1)
 	# Stalker na jedynej drodze: drzwi metalowe barkiem (STALKER_PLAN.md ST2.6); tu po 160 z 220 HP, żeby próba trwała 3 ciosy
-	dm = level.get_node_or_null("Door3")
+	dm = level.get_node_or_null("Door4")
 	Combat.apply(dm, {"type": "charge", "amount": 160.0, "pos": mc, "dir": Vector2.RIGHT})
 	var left := float(dm.hp)
-	var ram: CharacterBody2D = await _smasher(feet_m + Vector2(-70, 0))
-	var rr := await _smash_run(ram, "Door3", feet_m + Vector2(50, 0), feet_m.x + 30.0)
+	var ram: CharacterBody2D = await _smasher(feet_m + Vector2(-44, 0))       # między bramą a cokołem generatora (kol. 240–242)
+	var rr := await _smash_run(ram, "Door4", feet_m + Vector2(50, 0), feet_m.x + 30.0)
 	check("metalowe: Stalker taranuje barkiem (%s, ciosów %d przy %.0f HP), zamach %s s przed ciosem, rozbicie %.2f s od stanięcia, idzie dalej (x %+.0f)" % [str(rr["move"]),
 		(rr["hit"] as Array).size(), left, str(rr["lead"]), float(rr["broke"]) - float(rr["stand"]), ram.global_position.x - feet_m.x],
 		left == 60.0 and rr["move"] == [StalkerScript.Smash.RAM, StalkerScript.Smash.RAM, StalkerScript.Smash.RAM] and _led(rr["lead"])
@@ -1513,30 +1533,30 @@ func _doors() -> void:
 	NoiseMgr.level = 0.0
 	level.reset_breakables()
 	await _frames(0.1)
-	dm = level.get_node_or_null("Door3")
+	dm = level.get_node_or_null("Door4")
 	var want := ceili(220.0 / Weapons.def(Weapons.KILOF).damage)
 	var sw := _swings(dm, Weapons.KILOF, 20)
 	await _frames(0.15)
 	var blk_open := _body_blocked(feet_m, tall)
 	check("metalowe: kilof wyważa (%d ciosów, oczekiwane %d), przejście otwarte" % [sw, want],
-		sw == want and level._opened_walls.has("Door3") and not level._is_solid(cm, rb_m))
-	var bh: Array = level.break_how.get("Door3", [])
+		sw == want and level._opened_walls.has("Door4") and not level._is_solid(cm, rb_m))
+	var bh: Array = level.break_how.get("Door4", [])
 	check("W3: przyczyna wyważenia u wszystkich — kilof i strona ciosu (%s)" % str(bh), bh.size() == 2 and String(bh[0]) == "pick" and int(bh[1]) != 0)
 	check("wysocy: %s (%.0f px) w zamkniętej bramie zablokowany, w wyważonej (%d px) się mieści" % [tall_id, tall.y, rows_m * 16],
 		tall_id == "rzeznik" and blk_closed and not blk_open and tall.y <= float(rows_m * 16))
 	level.reset_breakables()
 	await _frames(0.1)
-	dm = level.get_node_or_null("Door3")
+	dm = level.get_node_or_null("Door4")
 	check("reset: metalowe znów zamknięte (bez przyczyny wyważenia), wyważone na starcie dalej otwarte",
-		dm != null and float(dm.hp) == 220.0 and level._is_solid(cm, rb_m) and level.get_node_or_null("Door2") == null and not level.break_how.has("Door3"))
+		dm != null and float(dm.hp) == 220.0 and level._is_solid(cm, rb_m) and level.get_node_or_null("Door2") == null and not level.break_how.has("Door4"))
 	var frag: Dictionary = Throwables.KINDS["frag"]
 	var fr := float(frag["radius"])
 	var fd := float(frag["damage"])
 	var mrc: Rect2 = dm.hit_rect()
 	Combat.explode(get_tree(), Vector2(mrc.position.x - fr + 4.0, mrc.get_center().y), fr, fd, 1, Weapons.GNIEW4)
 	await _frames(0.15)
-	check("metalowe: jeden granat na brzegu promienia wyważa bramę", _gone(dm) and level._opened_walls.has("Door3"))
-	bh = level.break_how.get("Door3", [])
+	check("metalowe: jeden granat na brzegu promienia wyważa bramę", _gone(dm) and level._opened_walls.has("Door4"))
+	bh = level.break_how.get("Door4", [])
 	check("W3: wysadzone — przyczyna `blast`, strona od wybuchu (%s)" % str(bh),
 		bh.size() == 2 and String(bh[0]) == "blast" and int(bh[1]) == 1)
 	var paths: Dictionary = (load("res://scripts/audio_manifest.gd") as GDScript).get_script_constant_map()["PATHS"]
@@ -1551,13 +1571,13 @@ func _doors() -> void:
 	level.save_breakables_checkpoint()
 	level.reset_breakables()
 	await _frames(0.1)
-	var closed_again := level.get_node_or_null("Door3") != null
+	var closed_again := level.get_node_or_null("Door4") != null
 	level.reset_breakables(level.breakables_checkpoint())
 	await _frames(0.1)
 	check("punkt kontrolny: wyważone drzwi z migawki znów otwarte (po czystym resecie zamknięte: %s)" % str(closed_again),
-		closed_again and level.get_node_or_null("Door3") == null and level._opened_walls.has("Door3"))
-	check("W3: migawka pamięta przyczynę (wysadzone zostają wysadzone: %s)" % str(level.break_how.get("Door3", [])),
-		String((level.break_how.get("Door3", ["", 0]) as Array)[0]) == "blast")
+		closed_again and level.get_node_or_null("Door4") == null and level._opened_walls.has("Door4"))
+	check("W3: migawka pamięta przyczynę (wysadzone zostają wysadzone: %s)" % str(level.break_how.get("Door4", [])),
+		String((level.break_how.get("Door4", ["", 0]) as Array)[0]) == "blast")
 	level.reset_breakables()
 	await _frames(0.1)
 
@@ -1619,8 +1639,8 @@ func _doors() -> void:
 	await _redoor(orig)
 	level.reset_breakables()
 	await _frames(0.1)
-	check("1.2 z powrotem wg danych mapy: Door2 wyważone, Door1 i Door3 zamknięte",
-		level.get_node_or_null("Door2") == null and level.get_node_or_null("Door1") != null and level.get_node_or_null("Door3") != null)
+	check("1.2 z powrotem wg danych mapy: Door2 i Door3 wyważone, Door1 i Door4 zamknięte",
+		level.get_node_or_null("Door2") == null and level.get_node_or_null("Door3") == null and level.get_node_or_null("Door1") != null and level.get_node_or_null("Door4") != null)
 	await _door_barricade(defs)
 	await _vault()
 
@@ -1710,7 +1730,7 @@ func _vault() -> void:
 	check("W2b: wipe — drzwi zbrojone znów stoją", level.get_node_or_null(String(vd["name"])) != null)
 	level._vaults_opened.clear()
 
-## W4: barykada w wyważonych drzwiach — brama wyważona na starcie (Door2) i metalowa wyważona kilofem (Door3): deski jak w pustym otworze,
+## W4: barykada w wyważonych drzwiach — brama wyważona na starcie (Door2) i metalowa wyważona kilofem (Door4): deski jak w pustym otworze,
 ## skrzydło leży dalej tak, jak je wyważono, wipe stawia drzwi z powrotem, punkt kontrolny bossa — barykadę.
 func _door_barricade(defs: Array) -> void:
 	level.reset_breakables()
@@ -1736,34 +1756,34 @@ func _door_barricade(defs: Array) -> void:
 		level._opened_walls.has("Door2") and not level.door_planks.has("Door2") and not level._is_solid(c2, rb2) and level.nail_reason("Door2") == "ok"
 		and not level.break_how.has("Door2"))
 	# metalowe wyważone kilofem, zabite deskami: rozbita barykada nie zmienia obrazu skrzydła (nadal podważone kilofem)
-	var dm: Node2D = level.get_node_or_null("Door3")
+	var dm: Node2D = level.get_node_or_null("Door4")
 	_swings(dm, Weapons.KILOF, 20)
 	await _frames(0.15)
-	var bh0: Array = level.break_how.get("Door3", [])
-	check("W4: zamknięte drzwi to nie miejsce barykady, wyważone tak", level._opened_walls.has("Door3") and level.nail_reason("Door3") == "ok" and bh0.size() == 2)
-	level.nail_board("Door3")
-	level.nail_board("Door3")
+	var bh0: Array = level.break_how.get("Door4", [])
+	check("W4: zamknięte drzwi to nie miejsce barykady, wyważone tak", level._opened_walls.has("Door4") and level.nail_reason("Door4") == "ok" and bh0.size() == 2)
+	level.nail_board("Door4")
+	level.nail_board("Door4")
 	await _frames(0.05)
-	var b3: Node2D = level.get_node_or_null("Door3")
-	check("W4: metalowe wyważone zabite 2 deskami (%d, `%s`), przyczyna wyważenia zostaje (%s)" % [level.boards_of("Door3"), str(b3.get("mat_id")) if b3 else "-", str(level.break_how.get("Door3", []))],
-		b3 != null and String(b3.get("mat_id")) == "planks" and level.boards_of("Door3") == 2 and str(level.break_how.get("Door3", [])) == str(bh0))
+	var b3: Node2D = level.get_node_or_null("Door4")
+	check("W4: metalowe wyważone zabite 2 deskami (%d, `%s`), przyczyna wyważenia zostaje (%s)" % [level.boards_of("Door4"), str(b3.get("mat_id")) if b3 else "-", str(level.break_how.get("Door4", []))],
+		b3 != null and String(b3.get("mat_id")) == "planks" and level.boards_of("Door4") == 2 and str(level.break_how.get("Door4", [])) == str(bh0))
 	level.save_breakables_checkpoint()
 	level.reset_breakables()
 	await _frames(0.1)
-	var dm2: Node2D = level.get_node_or_null("Door3")
+	var dm2: Node2D = level.get_node_or_null("Door4")
 	check("W4: wipe — znów zamknięte metalowe drzwi (%s, %.0f HP), bez barykady i przyczyny" % [str(dm2.get("mat_id")) if dm2 else "-", float(dm2.hp) if dm2 else 0.0],
-		dm2 != null and String(dm2.get("mat_id")) == "door_metal" and float(dm2.hp) == 220.0 and level.door_planks.is_empty() and not level.break_how.has("Door3")
-		and level.nail_reason("Door3") == "invalid")
+		dm2 != null and String(dm2.get("mat_id")) == "door_metal" and float(dm2.hp) == 220.0 and level.door_planks.is_empty() and not level.break_how.has("Door4")
+		and level.nail_reason("Door4") == "invalid")
 	level.reset_breakables(level.breakables_checkpoint())
 	await _frames(0.1)
-	b3 = level.get_node_or_null("Door3")
-	check("W4: punkt kontrolny bossa — barykada z 2 deskami w wyważonych drzwiach wraca (%s, %d desek, przyczyna %s)" % [str(b3.get("mat_id")) if b3 else "-", level.boards_of("Door3"), str(level.break_how.get("Door3", []))],
-		b3 != null and String(b3.get("mat_id")) == "planks" and level.boards_of("Door3") == 2 and level.door_planks.has("Door3")
-		and str(level.break_how.get("Door3", [])) == str(bh0) and level._is_solid(int(defs[2]["col"]), int(defs[2]["rb"])))
+	b3 = level.get_node_or_null("Door4")
+	check("W4: punkt kontrolny bossa — barykada z 2 deskami w wyważonych drzwiach wraca (%s, %d desek, przyczyna %s)" % [str(b3.get("mat_id")) if b3 else "-", level.boards_of("Door4"), str(level.break_how.get("Door4", []))],
+		b3 != null and String(b3.get("mat_id")) == "planks" and level.boards_of("Door4") == 2 and level.door_planks.has("Door4")
+		and str(level.break_how.get("Door4", [])) == str(bh0) and level._is_solid(int(defs[3]["col"]), int(defs[3]["rb"])))
 	_swings(b3, Weapons.MACZETA, 12)
 	await _frames(0.15)
-	check("W4: barykada rozbita maczetą — skrzydło dalej podważone kilofem (%s), nie „maczetą”" % str(level.break_how.get("Door3", [])),
-		level._opened_walls.has("Door3") and str(level.break_how.get("Door3", [])) == str(bh0))
+	check("W4: barykada rozbita maczetą — skrzydło dalej podważone kilofem (%s), nie „maczetą”" % str(level.break_how.get("Door4", [])),
+		level._opened_walls.has("Door4") and str(level.break_how.get("Door4", [])) == str(bh0))
 	level.reset_breakables()
 	await _frames(0.1)
 	level.plank_stock = 0
@@ -2354,14 +2374,16 @@ func _bands() -> void:
 		level.reset_breakables()
 		await _frames(0.1)
 
-	# barykada `:`: zestrzelenie pasa po pasie — przejście dopiero przy ostatnim; przybicie wraca najniższy pas
+## Pasy barykady w pustym otworze `:` (t_mine, woła `_mine`): zestrzelenie pasa po pasie — przejście dopiero przy ostatnim; przybicie wraca
+## najniższy pas.
+func _opening_bands() -> void:
 	var on := "Opening1"
 	var wd: Dictionary = level.wall_def(on)
 	if wd.is_empty():
-		check("pasy: pusty otwór na 1.2", false)
+		check("pasy: pusty otwór na t_mine", false)
 		return
 	var feet: Vector2 = wd["pos"]
-	var cell := Vector2i(243, 25)
+	var cell := _foot_cell(wd)
 	level.plank_stock = 3
 	for k in 3:
 		level.nail_board(on)
@@ -2491,10 +2513,12 @@ func _s3_enemies() -> void:
 	bot.set_physics_process(false)
 	await _frames(0.1)
 
-	# Stalker: barykada `:` z jednym pasem (dwa górne zestrzelone) pada po jednym ciosie
+## Stalker: barykada `:` z jednym pasem (dwa górne zestrzelone) pada po jednym ciosie (t_mine, woła `_mine`).
+func _opening_smash() -> void:
 	var on := "Opening1"
 	var wd: Dictionary = level.wall_def(on)
 	if wd.is_empty():
+		check("S3: pusty otwór na t_mine", false)
 		return
 	var feet: Vector2 = wd["pos"]
 	level.plank_stock = 3
@@ -2505,7 +2529,7 @@ func _s3_enemies() -> void:
 		check("S3: barykada do próby Stalkera", false)
 		return
 	w.set_bands(PackedFloat32Array([0.0, 0.0, 20.0]))
-	_place_player(feet + Vector2(400, -2000))
+	_away()
 	var s: CharacterBody2D = await _smasher(feet + Vector2(-160, 0))
 	var goal := feet + Vector2(120, 0)
 	s.awake = true

@@ -23,7 +23,8 @@ const HIT_R := 4.0                  ## promień trafienia klosza [px] (ok. 25 cm
 const N_BREAK := 3.0                ## hałas stłuczenia (cichszy od pękającej skrzyni)
 const SHARDS := 10                  ## odłamków szkła
 
-## Klosz lampy misji: cel dla kul (warstwa obiektów 32, grupa „shootables” — pocisk go tłucze i leci dalej, `projectile.gd`, `Combat.trace`).
+## Klosz lampy misji: cel dla kul (grupa „shootables” — pocisk go tłucze i leci dalej, `projectile.gd`, `Combat.trace`). Warstwa SUPPORT, czyli
+## poza maskami ruchu: do 1.7.1149 (OBJECT) klosz na wysokości głowy zatrzymywał wysokich wrogów i kończył szarżę, także stłuczony.
 class LampBody extends StaticBody2D:
 	var lamp: Node2D
 	func take_hit(info: Dictionary) -> Dictionary:
@@ -52,7 +53,7 @@ func _ready() -> void:
 		var body := LampBody.new()
 		body.lamp = self
 		body.name = "Bulb"
-		body.collision_layer = Layers.OBJECT
+		body.collision_layer = Layers.SUPPORT
 		body.collision_mask = 0
 		body.add_to_group("shootables")
 		var cs := CollisionShape2D.new()

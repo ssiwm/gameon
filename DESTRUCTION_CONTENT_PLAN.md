@@ -37,6 +37,10 @@ jak pas drewnianej bramy. Tym samym hala stacji i pompownia 1.2 (generatory) maj
 (`barricade` w dzienniku ma nazwę przegrody, `Door*` = barykada w drzwiach). Zrzuty: `C:\deadair87\shots_doors\w4`.
 Następny krok: W5 (zawał 1.1) albo W2b (zbrojone drzwi do nowych pomieszczeń z łupem).
 
+**Zmiana w 1.7.1150 (arena Rzeźnika, `ELITE_PLACEMENT_PLAN.md` E2):** pompownia 1.2 ma bramy odwrotnie — zachodnia jest wyważona, a wschodnia metalowa
+i zamknięta. Otwór `:` (kol. 243) zniknął razem z piętrem, więc na 1.2 deskami zabija się już tylko wyważone drzwi. Próby barykady w pustym otworze
+przeszły na mapę testową `t_mine`.
+
 **Stan (2026-11-23, W5):** W5 zrobiony w 1.7.660 (gałąź `feat/cave-w5`, stos na W4). „Galeria 1.1, wiersze 31–33” z analizy to sztolnia odwadniająca
 (druga droga powrotu po finale). Miejsce ze skanu nawigacji: niski chodnik pod skałą między wnęką z baterią (kol. 137–141) a zalanym odcinkiem
 z gniazdem ciem (150–175) — stempel `!` w kol. 144, strefa `^` w kol. 146 (3 rzędy, strop `#`). Drużyna idąca sztolnią na zachód łamie stempel
@@ -73,8 +77,8 @@ rekomendacje z analizy i dodał wymaganie: **drzwi we wszystkich budynkach**, kt
 
 | Element | Mapy kampanii |
 |---|---|
-| Mur `q`, deski `%`, kratka `+`, pusty otwór `:` (barykada) | 1.1: deski 2, otwór 1; 1.2: mur 1, deski 2, kratka 1, otwór 1; 1.3: deski 1, kratka 1, otwór 1 |
-| Lampy misji `I`, okna `|` | 1.1: lampy 3; 1.2: lampy 4, okna 4; 1.3: okna 4 |
+| Mur `q`, deski `%`, kratka `+`, pusty otwór `:` (barykada) | 1.1: deski 2, otwór 1; 1.2: mur 1, deski 2, kratka 1, otwór 1 (do 1.7.1149); 1.3: deski 1, kratka 1, otwór 1 |
+| Lampy misji `I`, okna `|` | 1.1: lampy 3; 1.2: lampy 4 (od 1.7.1150: 6), okna 4; 1.3: okna 4 |
 | Skrzynie `k`, beczki `o` | 1.1: 4 / 0; 1.2: 9 / 4; 1.3: 10 / 4 |
 | Strefy kopania (`DIG_ZONES`) | po 2 na 1.1, 1.2, 1.3 |
 | Stemple `!` i zawał `^` | tylko mapa testowa `t_mine` (zdjęte z kampanii w 1.7.494, B0) |
@@ -122,7 +126,7 @@ Budynki 3D to wpisy `FRONT` z kluczem `build`. Otwory liczy `Level3D._plan_build
 | Mapa | Budynek (`build`) | Wejście zach. | Wejście wsch. | Co w środku | Na trasie |
 |---|---|---|---|---|---|
 | 1.2 | hala stacji / chata radiowa (`hall`, kol. 66–100) | kol. 66, w. 22–25 — brama 4 rz. | kol. 100, w. 22–25 — brama 4 rz. | generator 1, antresola z kuszą, okna `|` 19–20 | tak |
-| 1.2 | pompownia (`hall`, kol. 216–246, piętro 22) | kol. 216, w. 22–25 — brama 4 rz. | kol. 246, w. 22–25 — brama 4 rz. | generator 3 na piętrze, Rzeźnik, beczki, otwór `:` kol. 243 | tak |
+| 1.2 | pompownia (`hall`, kol. 216–246; do 1.7.1149 z piętrem 22) | kol. 216, w. 22–25 — brama 4 rz. | kol. 246, w. 22–25 — brama 4 rz. | Rzeźnik, generator 3 na cokole, beczki (do 1.7.1149 generator na piętrze i otwór `:` kol. 243) | tak |
 | 1.3 | posterunek (`bunker`, kol. 18–36) | kol. 18, w. 24–25 — drzwi 2 rz. | kol. 36, w. 24–25 — drzwi 2 rz. | skrzynie, beczka | tak |
 | 1.3 | Skład (`hall`, kol. 112–142) | kol. 112, w. 22–25 — brama 4 rz. | kol. 142, w. 22–25 — brama 4 rz. | antresola ze skrytką `H`, magazyn za kratą, okna `|` | tak |
 | 1.3 | hala Żyły (`shed`, kol. 164–190) | kol. 164, w. 23–25 — brama 3 rz. | — (skała) | arena bossa, `VEIN_ARENA`, brama z korzeni | tak (boss) |
@@ -438,7 +442,7 @@ Wszystkie przyjęte 2026-11-22 zgodnie z zaleceniami (warianty odrzucone).
    mapy zamiast 9. Wariant: wszystkie zamknięte.
 3. **Materiały wg budynku.** *Zalecam:*
    - hala stacji 1.2 (cegła): zachód drewniane, wschód wyważone;
-   - pompownia 1.2: zachód metalowe, wschód wyważone;
+   - pompownia 1.2: zachód metalowe, wschód wyważone (od 1.7.1150 odwrotnie);
    - posterunek 1.3 (bunkier): zachód metalowe, wschód wyważone;
    - Skład 1.3: zachód drewniane, wschód wyważone;
    - hala Żyły 1.3: metalowa brama z furtką.

@@ -87,7 +87,7 @@ od kul tylko się wyszczerbia (decyzja 2). Kafle mapy dalej są nietykalne.
   `level3d.gd` dachy i nogi). Chata radiowa 1.2 ma ściany `C`. **Drewnianych ścian jako kolizji nie ma** — jedyne drewniane „ściany”
   to przegrody `%` i barykady `:`.
 - **Mapy kampanii** (liczone z `MAP` w `scripts/maps/`): 1.1 — deski kol. 50 r. 33 i kol. 208 r. 42, otwór `:` kol. 189; 1.2 — deski
-  kol. 66 i 158, cegła `q` kol. 150, kratka kol. 214, otwór `:` kol. 243; 1.3 — deski kol. 31, kratka kol. 37, otwór `:` kol. 46. B1 bez
+  kol. 66 i 158, cegła `q` kol. 150, kratka kol. 214, otwór `:` kol. 243 (do 1.7.1149); 1.3 — deski kol. 31, kratka kol. 37, otwór `:` kol. 46. B1 bez
   przegród. Razem **5 desek, 3 otwory na barykady, 1 cegła**.
 
 ## Zasady (przyjęte 2026-11-13)

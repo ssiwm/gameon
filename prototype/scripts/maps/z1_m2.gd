@@ -6,9 +6,13 @@ extends RefCounted
 ##
 ## Układ (od zachodu): skraj lasu ze startem → dziedziniec z watahą i Wołkiem → chata radiowa (generator 1, dwa Ślepce,
 ## antresola z kuszą, rusztowanie na dach) → bagno z szopą (Skoczki, Ćma, Mimik na rozstaju) → wieża widokowa nad
-## podziemną halą (generator 2, Wołek, Ślepiec, dom Stalkera, dwa szyby) → pompownia o dwóch kondygnacjach
-## (generator 3 na piętrze, Rzeźnik i dwie beczki na parterze — ELITE_PLACEMENT_PLAN.md E2) → maszt z pomostem (generator 4). Po nadawaniu: szyb przy maszcie →
+## podziemną halą (generator 2, Wołek, Ślepiec, dom Stalkera, dwa szyby) → pompownia, jedna wysoka hala
+## (Rzeźnik, dwie beczki i generator 3 na cokole) → maszt z pomostem (generator 4). Po nadawaniu: szyb przy maszcie →
 ## głęboki tunel (wiersze 44-51) → DREZYNA (znacznik D) jedzie torem na zachód do wyjścia E (pompuj [E] na pokładzie).
+## Pompownia (kol. 216–246) to arena Rzeźnika (od 1.7.1150): tor szarży kol. 223–239 bez niskich stropów, między dwoma cokołami wysokimi na kafel —
+## fundamentem pompy (221–222) i generatora 3 (240–242). Szarża o nie staje i ogłusza Rzeźnika, a gracz na nie wskakuje. Jedna beczka czeka za zachodnim
+## cokołem, druga dwa kafle od śpiącego (235). Śpi 19 kafli od otwartej bramy, więc strzał do Skoczka pod jej daszkiem (217–219) go nie budzi.
+## Do 1.7.1149 były tu dwie kondygnacje: pod kładką przy bramie Rzeźnik szedł zgięty, a piętro z generatorem 3 było półką poza jego zasięgiem.
 ## Układ „Drabina” (MAPS_PLAN.md §4, D1 od 1.7.543): cicha droga pod dziedzińcem — właz z desek `-` przed watahą (kol. 39–42), niski przepust
 ## (wiersze 28–29, 64 px pod watahą: tylko na kucaka, bo `wake_near` liczy odległość przez ziemię; porada „culvert”) i studnia stacji z podestami
 ## (kol. 60–65) wychodząca włazem przy drzwiach hali. Z dna studni deski `%` (66, 38) na podest nad komorą tunelu (kol. 67–70) i stopnie do toru.
@@ -55,11 +59,11 @@ const SCRAP_PILES := [[268, 50, 60]]
 ## Zwłoki (MIMIC_PLAN.md M3–M4, corpse.gd): [kolumna, rząd, ułożenie, strój, flagi] — obsługa radiostacji (`tech`) przy stanowiskach
 ## i patrol w drodze; jedno ciało w tunelu pod stacją. Przeszukanie trzymanym [E] daje drobny łup (D3).
 const CORPSES := [[30, 25, "back", "patrol", {}], [80, 25, "side", "tech", {"mimic": true}], [144, 25, "curl", "patrol", {"flip": true}],
-	[178, 25, "back", "tech", {"flip": true}], [238, 25, "side", "tech", {"mimic": true}], [259, 25, "curl", "tech", {"flip": true}], [197, 39, "back", "patrol", {"mimic": true}]]
+	[178, 25, "back", "tech", {"flip": true}], [226, 25, "side", "tech", {"mimic": true}], [259, 25, "curl", "tech", {"flip": true}], [197, 39, "back", "patrol", {"mimic": true}]]
 ## Ile gniazd `mimic` z CORPSES zajmuje Mimik-zwłoki (MIMIC_PLAN.md M5, D4): losowane z ziarna przy wczytaniu mapy.
 const MIMIC_CORPSES := 1
 ## (8+) Poly Haven: koksownik przy kłodach za chatą radiową, opona w bagnie, pniak za bagnem.
-const ACCENTS := [[Vector2(584, 416), 7], [Vector2(2000, 416), 7], [Vector2(3500, 416), 7], [Vector2(696, 416), 11], [Vector2(808, 416), 13], [Vector2(920, 416), 9], [Vector2(3624, 416), 15], [Vector2(3704, 416), 18], [Vector2(3816, 416), 20], [Vector2(3864, 416), 19], [Vector2(3656, 353), 15], [Vector2(3704, 353), 20], [Vector2(3848, 353), 18], [Vector2(3928, 353), 15], [Vector2(3896, 416), 21], [Vector2(3832, 405), 22]]
+const ACCENTS := [[Vector2(584, 416), 7], [Vector2(2000, 416), 7], [Vector2(3500, 416), 7], [Vector2(696, 416), 11], [Vector2(808, 416), 13], [Vector2(920, 416), 9], [Vector2(3624, 416), 15], [Vector2(3704, 416), 18], [Vector2(3816, 416), 20], [Vector2(3680, 416), 19], [Vector2(3592, 416), 15], [Vector2(3744, 416), 20], [Vector2(3552, 400), 18], [Vector2(3928, 416), 15], [Vector2(3896, 416), 21], [Vector2(3832, 405), 22]]
 
 ## Tło 3D (`backdrop3d.gd`, kosmetyka): maszty stacji nad wschodnią częścią mapy i linia energetyczna, która ją zasila.
 const BACKDROP := [{"kind": "power", "c0": -20, "c1": 300, "z": -78.0}, {"kind": "mast", "col": 248, "z": -100.0, "h": 85.0}, {"kind": "mast", "col": 214, "z": -150.0}]
@@ -73,10 +77,11 @@ const NICHES := [
 	{"kind": "corridor", "c0": 155, "c1": 157, "r0": 48, "r1": 50, "lit": "cage"},
 	{"kind": "drift", "c0": 195, "c1": 197, "r0": 48, "r1": 50, "d": 8.0, "lit": "mine"},
 	{"kind": "grate", "c0": 211, "c1": 213, "r0": 37, "r1": 39, "lit": "bulb"},
+	{"kind": "grate", "c0": 229, "c1": 231, "r0": 23, "r1": 25, "lit": "bulb"},   # pompownia: zakratowana komora za torem Rzeźnika
 	{"kind": "shelf", "c0": 259, "c1": 261, "r0": 49, "r1": 50, "lit": ""},
 	{"kind": "window", "c0": 93, "c1": 96, "r0": 20, "r1": 21, "lit": "tube"},     # N4: okno zaplecza nad drzwiami hali stacji
 	{"kind": "window", "c0": 190, "c1": 193, "r0": 32, "r1": 33, "lit": "tube"},   # N4: okno sterowni nad prawą kładką podziemnej hali
-	{"kind": "window", "c0": 223, "c1": 226, "r0": 18, "r1": 19, "lit": "bulb"},   # N4: okno na piętrze pompowni
+	{"kind": "window", "c0": 223, "c1": 226, "r0": 18, "r1": 19, "lit": "bulb"},   # N4: wysokie okno sterowni nad halą pompowni
 	{"kind": "vent", "c0": 124, "c1": 124, "r0": 46, "r1": 46, "lit": "lamp"},     # N4: kratki pod stropem tunelu, w środku przęseł
 	{"kind": "vent", "c0": 228, "c1": 228, "r0": 46, "r1": 46, "lit": "lamp"},
 ]
@@ -85,7 +90,7 @@ const NICHES := [
 ## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`).
 const FRONT := [
 	{"set": "station", "c0": 66, "c1": 100, "r0": 18, "r1": 26, "shell": true, "build": "hall"},     # hala stacji (budynek 3D: szkielet z cegłą)
-	{"set": "station", "c0": 216, "c1": 246, "r0": 16, "r1": 26, "shell": true, "build": "hall", "floors": [22]},   # pompownia (budynek 3D: szkielet z cegłą, strop piętra z otworem)
+	{"set": "station", "c0": 216, "c1": 246, "r0": 16, "r1": 26, "shell": true, "build": "hall", "floors": [21], "cut_cols": false, "skip": [[216, 246]]},   # pompownia (budynek 3D: szkielet z cegłą; `floors` to daszek bramy; arena Rzeźnika, więc bez słupów przekroju i bez rur pierwszego planu — zasłaniały walkę i generator 3)
 	{"set": "station", "c0": 280, "c1": 285, "r0": 22, "r1": 26, "shell": true, "build": "bunker"},     # bunkier łączności za szybem do drezyny: drzwi zbrojone, łup (W2b)
 	{"set": "tunnel", "c0": 8, "c1": 282, "r0": 44, "r1": 51, "shell": true, "skin": true},      # tunel drezyny
 	# dolna hala z betonu między powierzchnią a tunelem (UNDERGROUND_PLAN.md U3, od 1.7.622): przekrój jak tunel — strop w wierszu 30
@@ -107,11 +112,12 @@ const STEPS := [
 	{"kind": "antenna", "decks": [[24, 252], [22, 254], [20, 256], [18, 258]], "legs": [259]},
 ]
 ## Drzwi budynków 3D (DESTRUCTION_CONTENT_PLAN.md W2, decyzje 2–4): kolumna wejścia → materiał; `"start": "broken"` — wyważone na starcie.
-## Na trasie po jednych zamkniętych na budynek, od zachodu. Hala stacji (cegła): brama drewniana (maczeta), wschodnia wyważona.
-## Pompownia: brama metalowa (kilof, granat, szarża Rzeźnika z parteru), wschodnia wyważona. Bramy na całą wysokość otworu (bez furtki).
+## Na trasie po jednych zamkniętych na budynek. Hala stacji (cegła): od zachodu brama drewniana (maczeta), wschodnia wyważona.
+## Pompownia odwrotnie (od 1.7.1150): zachodnia wyważona, bo prowadzi na arenę Rzeźnika, a wschodnia metalowa (kilof, granat; zza cokołu szarża nie ma rozbiegu).
+## Bramy na całą wysokość otworu (bez furtki).
 const DOORS := {
 	66: {"mat": "wood"}, 100: {"mat": "wood", "start": "broken"},
-	216: {"mat": "metal"}, 246: {"mat": "metal", "start": "broken"},
+	216: {"mat": "metal", "start": "broken"}, 246: {"mat": "metal"},
 	280: {"mat": "steel"},
 }
 const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
@@ -145,11 +151,11 @@ const MAP := [
 	"##........w...w.......................w...............w...........CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC...w.....................................w...w.w.............................w.....................................CbbbbbbbbbbbbbbbbbbbbbbbbbbbbbC...........============..........w.....##",
 	"##........w...w.......................w...............w...........|bbbbbbbbbbbbbbbIbbbbbbbbbbbbbbbbb|...w.....................................w...w.w.......................P.....w.....................................CbbbbbbbbbbbbbbbbbbbbbbbbbbbbbC...................ww............w.....##",
 	"##........w...w.......................w...............w.......----|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|...w.......CCCCCCCCCCCCCCCCCCCCC.........w...w.w.............===============.w.....................................CbbbbbbbbbbbbbbbbbbbbbbbbbbbbbC.........----......ww............w.....##",
-	"##........w...w.......................w...............w...........CbbbbbbbbbbbbbgbbbbbbbbbbbbbbbbbbbC...w.......w...................w.........w...w.w...............w..........w..w.....................................CbbbbbbbbbbbbbbbJbbbGbybbbPbbbC...................ww............w.....##",
-	"##........w...w.......................w...............w.....----...bbb=====================bbbbbbbbb....w.......w...................w.........w...w.w...........----w..........w..w......................................bbbbbbCCCCCCCCCCCCCCCCCCCCCCC........----........ww............CCCCCC##",
-	"##........w...w.......................w...............w............bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb....w.......w...................w.........w...w.w...............w..........w..w......................................bbbbbbbbbbbbbbbbbIbbbbbbbbbbb....................ww............CbbbbC##",
-	"##........w...w.......####............w...............w...----.....b====bbbbbbbbbbbbbbbbbbbbbbbbbbbb....w.......w...................w.........w...w.w.........----..w..........w..w......................................b----bbbbbbbbbbbbbbbbbbbbbbbb......----..........ww.............bbbbC##",
-	"##...S..S.w...w.....########.....ag.kkw.......T.TWT.Tkwo...........bbbbbbbbbLbbbbbbLbbbbbbbbkbGbbPab.u..w...T..Tw.T...J..ok.Z...J...w.........Y...W.w...............w..........w..w................k.....................bbbbbbbobbbUbbbbobbTbbbbbb:kb..........T....T....Twa.P.......Wo.bbbbC##",
+	"##........w...w.......................w...............w...........CbbbbbbbbbbbbbgbbbbbbbbbbbbbbbbbbbC...w.......w...................w.........w...w.w...............w..........w..w.....................................CCCCbbbbbbbIbbbbbbbbIbbbbbbbbbC...................ww............w.....##",
+	"##........w...w.......................w...............w.....----...bbb=====================bbbbbbbbb....w.......w...................w.........w...w.w...........----w..........w..w......................................bbbbbbbbbbbbbbbbbbbbbbbbbbbbb........----........ww............CCCCCC##",
+	"##........w...w.......................w...............w............bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb....w.......w...................w.........w...w.w...............w..........w..w......................................Ibbbbbbbbbbbbbbbbbbbbbbbbbbbb....................ww............CbbbbC##",
+	"##........w...w.......####............w...............w...----.....b====bbbbbbbbbbbbbbbbbbbbbbbbbbbb....w.......w...................w.........w...w.w.........----..w..........w..w......................................bbJbbbbbbbbbbbbbbbbbbbbbGybbb......----..........ww.............bbbbC##",
+	"##...S..S.w...w.....########.....ag.kkw.......T.TWT.Tkwo...........bbbbbbbbbLbbbbbbLbbbbbbbbkbGbbPab.u..w...T..Tw.T...J..ok.Z...J...w.........Y...W.w...............w..........w..w................k.....................bbboCCbbbbbkbbbbobUbbTbCCCbPb..........T....T....Twa.P.......Wo.bbbbC##",
 	"#######################################----#################------CCCCCCCCCCCCCCCCCCOOOOCCCCCCCCCCCCC#####mmmmmmmmmmmmm#######~~~~~~~~~~~~~#############bbbbbb#################################################bbbbbb###CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC#########################bbbbbb##CCCCCC##",
 	"#######################################bbbb#################bbbbbb############################################################~~~~~~~~~~~~~#############bbbbbbbbbIbbb##########################################bbbbbb###########################################################bbbbbb##########",
 	"#######################################--bbbbbbbbbbbbbbbbbbbbb====######################################################################################======bbbbbbb##########################################======###########################################################======##########",

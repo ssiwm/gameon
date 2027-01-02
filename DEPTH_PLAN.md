@@ -263,7 +263,8 @@ do 30, szyby i niskie tunele 1.3 — ściany przy stropie). N4 dokłada **rodzaj
 - **1.2:** trzy okna i dwie kratki —
   `window` 93–96 w. 20–21 (`tube`, zaplecze nad drzwiami hali stacji, obok pilota N2 `doorway` 88–91; 10 kolumn od Ślepca),
   `window` 190–193 w. 32–33 (`tube`, sterownia nad prawą kładką podziemnej hali, z kładki przerwa 2 kafle),
-  `window` 223–226 w. 18–19 (`bulb`, piętro pompowni, przerwa 2 kafle nad podłogą piętra),
+  `window` 223–226 w. 18–19 (`bulb`, piętro pompowni, przerwa 2 kafle nad podłogą piętra; od 1.7.1150 piętra nie ma, okno jest wysoko nad halą,
+  a pod nim doszła zakratowana komora: `grate` 229–231 w. 23–25),
   `vent` 124 i 228 w. 46 (`lamp`, pod stropem tunelu drezyny w środku przęseł między słupami `w` co 8 kolumn, 15–16 kolumn od `Z`).
   Kandydaci: `shots_depth/window_spots.py` i nowy `shots_depth/vent_spots.py` (kafel `b` z pierścieniem `b`, 1–2 wiersze pod
   stropem, z dala od L/Z i od stojących wnęk).

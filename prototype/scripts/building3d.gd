@@ -37,6 +37,14 @@ const CUT := 0.012                         ## m: grubość nakładki przekroju p
 
 const RAIL_OCC_Z := 0.8                  ## m: bryła zasłania balustradę antresoli tylko, gdy sięga przed nią (poręcz na z ≈ 0,6)
 const CHAMFER := 0.025                     ## m: faza krawędzi brył betonowych (mniejsza przy cienkich elementach)
+## Cokół pod maszynę (`Shell3D._plan_building` "plinths"): beton od ściany tylnej do PED_Z — za światłem latarki (z ok. 0,55 m), więc jego przód
+## w nim widać. Pudło kafla sięga 1,1 m przed oś gry i z kamery było czarną dziurą w podłodze. U dołu odsadzka, pod górną krawędzią pas
+## ostrzegawczy na przodzie i na bokach, aż do PED_BACK: krawędź, na którą się wskakuje i o którą staje szarża.
+const PED_Z := 0.42                        ## m: lico przednie
+const PED_BACK := -0.9                     ## m: pas ostrzegawczy na bokach sięga do tej głębokości
+const PED_FOOT := Vector2(0.14, 0.16)      ## m: odsadzka — wysunięcie i wysokość
+const PED_TAPE := Vector3(0.18, 0.12, 0.006)   ## m: pole pasa — długość, wysokość, grubość farby
+const PED_TAPE_TOP := 0.05                 ## m: pas zaczyna się tyle pod krawędzią (niżej niż faza)
 
 ## Materiały typu budynku: [klucz tekstury (`world_pbr_import.py`: Poly Haven po gradingu gry), powtórzeń na metr, kolor zastępczy, przyciemnienie,
 ## warstwa brudu (`Level3D.make_pbr`: plamy i zacieki ok. 14 m w rzucie świata, jak na reszcie betonu mapy)].
@@ -129,7 +137,7 @@ static func rail_occluders(rows: Array) -> Array:
 					Vector3(float(int(e["c1"]) - int(e["c0"]) + 1) * T, T, Shell3D.SHELL_Z - Level3D.DEPTH_FRONT)))
 	return out
 
-## Słupy budynku `b` przy ścianie tylnej (wysokie skrzynki "col" wewnątrz obrysu, bez pilastrów na licu zewnętrznym i słupów przekroju)
+## Słupy budynku `b` przy ścianie tylnej (wysokie skrzynki "col" wewnątrz obrysu, bez cokołów, pilastrów na licu zewnętrznym i słupów przekroju)
 ## → `Shell3D.bld_col_spans` [x0, x1 (m), r0, r1 (wiersze tła, r1 wyłącznie)]: dekal, w którego środek wchodzi słup, nie jest rysowany.
 static func mark_col_spans(b: Dictionary, rows: Array) -> void:
 	var T := Level3D.T
@@ -139,7 +147,7 @@ static func mark_col_spans(b: Dictionary, rows: Array) -> void:
 		var sz := xf.basis.get_scale()
 		var x0 := xf.origin.x - sz.x * 0.5
 		var x1 := xf.origin.x + sz.x * 0.5
-		if sz.y < T or x1 <= xa or x0 >= xb or xf.origin.z > 0.0:
+		if sz.y < 1.5 * T or x1 <= xa or x0 >= xb or xf.origin.z > 0.0:      # cokół maszyny (kafel) nie zasłania napisów nad sobą
 			continue
 		Shell3D.bld_col_spans.append(Vector4(x0, x1, float(int(b["r0"]) + 1), float(int(b["r1"]))))
 
@@ -273,6 +281,8 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 					near = near or absf(lx - x) < 0.5
 				if not near:
 					box.call("beam", Vector3(x - RIB * 0.5, yb, zin + 0.35), Vector3(x + RIB * 0.5, ysl, zc))
+	for pl: Array in b.get("plinths", []):
+		_pedestal(box, float(int(pl[0])) * T, float(int(pl[1]) + 1) * T, yf, yf + T, zin, foot)
 	# żebra stropu co kafel (poza liniami podciągów); klucz "ribs" wpisu: [szerokość, wysokość, o ile m kończą się przed przekrojem] — w kryjówce
 	# pełne żebra (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
 	var rib: Array = b.get("ribs", [RIB, ys - yc, 0.0])
@@ -382,6 +392,21 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 		for z: float in pil:
 			box.call("col", Vector3(xo, yf + PLINTH[0], z - PILASTER[0] * 0.5), Vector3(xout.call(PILASTER[1]), ys, z + PILASTER[0] * 0.5))
 	return out
+
+## Cokół pod maszynę od `xa` do `xb`, od podłogi `y0` (wpuszczony w posadzkę o `foot`) do `y1` — wierzchu kafla, po którym się chodzi.
+static func _pedestal(box: Callable, xa: float, xb: float, y0: float, y1: float, zin: float, foot: float) -> void:
+	box.call("col", Vector3(xa, y0 - foot, zin), Vector3(xb, y1, PED_Z))      # beton jak słupy hali
+	box.call("col", Vector3(xa, y0 - foot, PED_Z), Vector3(xb, y0 + PED_FOOT.y, PED_Z + PED_FOOT.x))
+	var yt := y1 - PED_TAPE_TOP
+	var n := maxi(2, roundi((xb - xa) / PED_TAPE.x))
+	for i in n:
+		box.call("dyel" if i % 2 == 0 else "dblk", Vector3(lerpf(xa, xb, float(i) / n), yt - PED_TAPE.y, PED_Z), Vector3(lerpf(xa, xb, float(i + 1) / n), yt, PED_Z + PED_TAPE.z))
+	var m := maxi(2, roundi((PED_Z - PED_BACK) / PED_TAPE.x))
+	for i in m:
+		var z0 := lerpf(PED_Z, PED_BACK, float(i) / m)
+		var z1 := lerpf(PED_Z, PED_BACK, float(i + 1) / m)
+		for side: Array in [[xa - PED_TAPE.z, xa], [xb, xb + PED_TAPE.z]]:
+			box.call("dyel" if i % 2 == 0 else "dblk", Vector3(side[0], yt - PED_TAPE.y, z1), Vector3(side[1], yt, z0))
 
 ## Odcinki [x0, x1] litych kafli (`Shell3D.BLD_CH`) stropu pośredniego w wierszu `fr` między ścianami szczytowymi budynku `b`;
 ## lity kafel przy ścianie szczytowej — odcinek od lica zewnętrznego (przycina go grubość ściany).

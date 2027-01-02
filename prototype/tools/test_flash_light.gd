@@ -3,7 +3,9 @@ extends SceneTree
 ## wybuchu 0,45 s, więc do 1.7.1071 większość pojedynczych strzałów nie oświetlała niczego, a wybuch świecił z opóźnieniem. Prawdziwa mapa bez okna:
 ##  - każdy pojedynczy strzał, wybuch, zapalnik granatu i włączenie latarki świeci w scenie najpóźniej w klatce po zapaleniu, w każdej fazie przeglądu;
 ##  - błysk ma własny limit (`brief`), więc nie gasi lampy z krawędzi kadru, a po błysku nie zostaje po nim światło;
-##  - koszt przeglądu.
+##  - koszt przeglądu;
+##  - kable lamp misji (lamp_cords3d.gd, 1.7.1150): każda lampa wisi na kablu od prawdziwego stropu do klosza, także w hali z płytą dachu wyżej
+##    niż dół kafla i na długim kablu; rozbujana wybuchem buja się razem z kablem, wolniej na dłuższym, i wraca na miejsce.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927
 ##   → ostatni wiersz: [FLASH-LIGHT] PASS / FAIL (n)
 const SHOTS := 24
@@ -26,6 +28,7 @@ func _ok(cond: bool, msg: String) -> void:
 
 func _initialize() -> void:
 	OS.add_logger(_errors)
+	(load("res://scripts/sprites.gd") as GDScript).set("newitem", true)          # jak w grze z oknem: bez tego lampy nie mają modelu klosza (`_cords`)
 	var m := (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(m)
 	current_scene = m
@@ -66,6 +69,88 @@ func _steady() -> Dictionary:
 		if is_instance_valid(src) and src.get("brief") != true and _lit(src):
 			out[id] = true
 	return out
+
+## Model klosza lampy w scenie albo null.
+func _lamp_model(lamp: Node2D) -> Node3D:
+	for ch in lamp.get_children():
+		var it: Array = (_v.get("_items") as Dictionary).get(ch.get_instance_id(), [])
+		if not it.is_empty():
+			return it[1]
+	return null
+
+## Uchwyt klosza (środek wierzchu bryły) we współrzędnych modelu.
+func _lamp_grip(model: Node3D) -> Vector3:
+	var box := AABB()
+	for n in model.find_children("*", "MeshInstance3D", true, false):
+		var xf := (n as Node3D).transform
+		var par := n.get_parent() as Node3D
+		while par != null and par != model:
+			xf = par.transform * xf
+			par = par.get_parent() as Node3D
+		var b := xf * (n as MeshInstance3D).get_aabb()
+		box = b if box.size == Vector3.ZERO else box.merge(b)
+	return Vector3(box.get_center().x, box.end.y, box.get_center().z)
+
+func _cords() -> void:
+	const PX := 1.8 / 22.0
+	var t_m := 16.0 * PX
+	var cords: MultiMeshInstance3D = _v.get("_lamp_cords")
+	var lamps := get_nodes_in_group("mission_lamps")
+	_ok(cords != null and lamps.size() == 6 and cords.multimesh.instance_count == lamps.size(), "każda lampa misji ma kabel (%d lamp)" % lamps.size())
+	if cords == null:
+		return
+	var lv := get_first_node_in_group("level")
+	# [kafel, w którym wisi lampa, spód stropu (m)]: w pompowni dwie na długich kablach pod płytą dachu (wiersz 16, 0,25 m grubości) i trzecia
+	# tuż pod zadaszeniem wejścia (wiersz 21)
+	var hall: Array = [[227, 21, -16.0 * t_m - 0.25], [236, 21, -16.0 * t_m - 0.25], [217, 22, -21.0 * t_m - 0.25]]
+	_p.set_physics_process(false)
+	_p.global_position = Vector2(230.0 * 16.0, 26.0 * 16.0)
+	_p.set("velocity", Vector2.ZERO)
+	await _frames(40)
+	var rest := {}
+	for h: Array in hall:
+		var lamp: Node2D = lv.call("mission_lamp_at", h[0], h[1])
+		var model := _lamp_model(lamp) if lamp != null else null
+		_ok(model != null, "lampa (%d, %d) ma model" % [h[0], h[1]])
+		if model == null:
+			continue
+		var id := lamp.get_instance_id()
+		var ends: PackedVector3Array = cords.call("ends", id)
+		var grip := model.global_transform * _lamp_grip(model)
+		rest[id] = [model, _lamp_grip(model), grip]
+		_ok(ends[0].y > float(h[2]) and ends[0].y < float(h[2]) + 0.1, "lampa (%d, %d): kabel zaczyna się w stropie (%.2f m, strop %.2f m)" % [h[0], h[1], ends[0].y, float(h[2])])
+		_ok(ends[1].y < grip.y and ends[1].y > grip.y - 0.1 and absf(ends[1].x - grip.x) < 0.02 and absf(ends[1].z - grip.z) < 0.12,
+			"lampa (%d, %d): kabel kończy się w uchwycie klosza (%.3f m od jego wierzchu)" % [h[0], h[1], ends[1].distance_to(grip)])
+	# wybuch na posadzce: lampy się bujają, a uchwyt zostaje na kablu w każdej klatce
+	_v.call("kick_lamps", Vector2(231.0 * 16.0, 25.0 * 16.0), 96.0, 1.0)
+	var apart := 0.0
+	var far := {}
+	var turns := {}
+	var was := {}
+	var ticks := 0
+	while int(_v.call("swaying_lamps")) > 0 and ticks < 60 * 20:
+		await process_frame
+		ticks += 1
+		for id: int in rest:
+			var r: Array = rest[id]
+			var grip: Vector3 = (r[0] as Node3D).global_transform * (r[1] as Vector3)
+			var ends: PackedVector3Array = cords.call("ends", id)
+			var near := Geometry3D.get_closest_point_to_segment(Vector3(grip.x, grip.y, ends[1].z), ends[0], ends[1])
+			apart = maxf(apart, Vector2(near.x - grip.x, near.y - grip.y).length())
+			var dx: float = grip.x - (r[2] as Vector3).x
+			far[id] = maxf(float(far.get(id, 0.0)), absf(dx))
+			if absf(dx) > 0.004 and signf(dx) != float(was.get(id, 0.0)):
+				turns[id] = int(turns.get(id, 0)) + 1
+				was[id] = signf(dx)
+	_ok(rest.size() == 3 and far.values().all(func(x: float) -> bool: return x > 0.03), "wybuch rozbujał lampy hali (wychylenia uchwytu %s m)" % str(far.values().map(func(x: float) -> float: return snappedf(x, 0.01))))
+	_ok(apart < 0.03, "uchwyt klosza zostaje na kablu przez całe bujanie (najdalej %.3f m)" % apart)
+	_ok(ticks > 60 and ticks < 60 * 20, "lampy się uspokajają (%.1f s)" % (ticks / 60.0))
+	await _frames(2)
+	var back := 0.0
+	for id: int in rest:
+		back = maxf(back, ((rest[id][0] as Node3D).global_transform * (rest[id][1] as Vector3)).distance_to(rest[id][2]))
+	_ok(back < 0.001, "po bujaniu każda wraca na miejsce (%.4f m)" % back)
+	print("[FLASH-LIGHT] zwroty wahadeł: %s" % str(turns.values()))
 
 func _run() -> void:
 	await _frames(120)
@@ -159,6 +244,7 @@ func _run() -> void:
 	for i in 200:
 		_v.call("_scan_lights")
 	print("[FLASH-LIGHT] przegląd świateł: %.3f ms (%d źródeł, %d w scenie)" % [float(Time.get_ticks_usec() - t0) / 200000.0, get_nodes_in_group("game_lights").size(), (_v.get("_lights") as Dictionary).size()])
+	await _cords()
 	_ok(_errors.list.is_empty(), "bez błędów skryptów %s" % str(_errors.list.slice(0, 3)))
 	print("[FLASH-LIGHT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	root.get_node("Audio").call("quit_game")
