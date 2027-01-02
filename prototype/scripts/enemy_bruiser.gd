@@ -291,7 +291,8 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			var d: Vector2 = target.global_position - e.global_position
 			var level := absf(d.y) <= 24.0
 			var ax := absf(d.x)
-			if level and ax > _c("min", 100.0) and ax < _c("max", 280.0) and charge_cd <= 0.0 and _run_clear(signf(d.x), ax):
+			# tylko z ziemi: w skoku na próg (`_low_step`) promień rozbiegu szedłby nad tym progiem, a on opadał z powrotem przed niego i w niego ruszał
+			if level and e.is_on_floor() and ax > _c("min", 100.0) and ax < _c("max", 280.0) and charge_cd <= 0.0 and _run_clear(signf(d.x), ax):
 				_clear_shove()
 				e._sp = 1
 				sp_t = _c("windup", CHARGE_WINDUP) * Difficulty.m("enemy_windup")

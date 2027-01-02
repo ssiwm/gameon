@@ -46,7 +46,8 @@ Kontynuacja `ENEMY_PLAN.md` F4. Elity są w kodzie od 1.7.253–1.7.261, ale gra
   poza jego zasięgiem. Teraz to jedna wysoka hala:
   - tor szarży w kolumnach 223–239 nie ma nad sobą nic niskiego; daszek zostaje tylko nad wejściem (217–219), wisi pod nim Skoczek,
   - na obu końcach toru stoi cokół wysoki na kafel: fundament pompy (221–222) i generatora 3 (240–242). Szarża o niego staje i ogłusza Rzeźnika
-    na 1,6 s, pieszo na niego wchodzi, a gracz wskakuje,
+    na 1,6 s, pieszo na niego wchodzi, a gracz wskakuje. Szarżę zaczyna tylko z ziemi albo z wierzchu cokołu (od 1.7.1152; wcześniej potrafił ją zacząć
+    w locie na cokół, opadał przed nim i od razu się o niego ogłuszał),
   - jedna beczka czeka za zachodnim cokołem, druga dwa kafle od śpiącego, a skrzynia pośrodku,
   - trzy lampy misji na długich kablach oświetlają cały tor; można je zestrzelić,
   - zachodnia brama jest wyważona, a wschodnia metalowa i zamknięta (kilof albo granat; zza cokołu nie ma rozbiegu na szarżę).

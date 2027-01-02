@@ -63,6 +63,10 @@ Pomosty z wpisu nie mają modelu desek ani nóg (`Level3D.step_cells`).
     ze spływu pod matą (bez nóg przed płaszczyzną gry: zasłaniałyby wrogów, a wygaszanie pierwszego planu wymaga tekstur i `LAYER_WALL`);
   - tkanka: szum o dużej skali i jasne żyły dawały „moro”; teraz drobne żyły (skala 6,5 / 15) na ciemnej bazie, poświata tylko w żyłach;
   - las `FRONT` 1.3 bez pni w kol. 46–86, 101–111 i 143–154.
+- **1.7.1152 — plac o kafel wyżej** (decyzja autora 2027-01-01, przy arenie Rzeźnika: `ELITE_PLACEMENT_PLAN.md` E2). Pokłady ciepłociągu są w wierszach
+  23, 21 i 19 (dawniej 24, 22 i 20). Pod najniższym jest 44 px zamiast 28, więc Wołek (32 px) i Rzeźnik (44 px) idą pod nim wyprostowani; Wołek śpiący
+  w kol. 60 stał i walczył zgięty. Z ziemi na ciepłociąg już się nie doskoczy (3 kafle = 48 px, skok sięga ok. 44 px): wejścia są z bloków `M` w kol. 54 i 68
+  (z każdego w obie strony), ze skrzyni podsuniętej pod pokład i z pokładu na pokład.
 - **S3** podciąganie na przedniej krawędzi pokładu (`char3d`): model przed pokładem z ≈ +0,8, IK dłoni na krawędzi, faza wypchnięcia; ścieżka symulacji bez zmian.
 - **Stan 2026-11-21 (1.7.642):** S3 zrobione. `player.gd` `_mantle_h`: przy odbiciu szuka w kolumnie gracza pomostu 9–50 px nad stopami
   (`Level.mantle_deck`: deski `-` i każdy pomost z wpisu, także kraty `=` placu 1.3) i do lądowania podaje wierzch nad stopami (m);

@@ -4,7 +4,7 @@ extends SceneTree
 ## - dane: `tall` w enemy_defs (Kapłan „avoid”, Rzeźnik / Wołek / Podsłuchacz / Żerca „squeeze”), `tall_need` = `hurt_h` = wysokość modelu
 ##   (enemy3d.gd SPEC `fit`); każdy rodzaj z modelem wyższym niż prześwit pod kładką 2 kafle nad podłogą ma `tall`, Stalker (SPEC `phase`) nie;
 ## - level.gd `room_above` (kładka `-` / `=` o grubości z Level3D.DECK_H, skała, brak stropu, ściana) i `wall_scan` (lico ściany w pasie wysokości);
-## - znaczniki omijających (`A` — Kapłan) na mapach mają nad stopami miejsce na model;
+## - znaczniki wysokich na mapach mają nad stopami miejsce na model na całej szerokości ciała (od 1.7.1152 także tych, którzy się schylają);
 ## - widok, Kapłan: gesty (rytuał, wezwanie, błogosławieństwo) bez stropu sięgają wyżej niż model, a z `ceiling` wierzch skórowanej siatki zostaje
 ##   pod stropem (kładka 3 kafle nad podłogą — 45,2 px, skała — 48 px), nad kolumnami niskiej kładki tuż przed nim — pod jej spodem (29,2 px);
 ## - widok, ręce pod stropem u innych (E1): Rzeźnik — zapowiedź z tasakiem nad głową pod stropem 48 px, Wołek — zapowiedź pod 32 px;
@@ -174,13 +174,15 @@ func _test_forms() -> void:
 		lv.free()
 	_check("pamięć kafli: %d pytań o strop i ściany na 5 mapach, także zaraz po zmianie mapy — jak bez pamięci %s" % [asked, str(wrong.slice(0, 3))], wrong.is_empty() and asked == 20000)
 
-## Znaczniki omijających niskie miejsca (`tall: "avoid"`, Level.THREAT_CHARS) na wszystkich mapach: nad stopami tyle miejsca, ile model.
+## Znaczniki wysokich wrogów (`tall`, Level.THREAT_CHARS) na wszystkich mapach: nad stopami tyle miejsca, ile model, w każdej kolumnie, w której
+## stoi ciało. Omijający (Kapłan) nie ruszyłby spod niskiej kładki, a schylający się czekałby pod nią zgięty od startu misji i tak by walczył
+## (1.3 do 1.7.1151: Wołek na placu i w środkowej sali, Podsłuchacz w Składzie).
 func _test_markers() -> void:
 	var tall := {}
 	for ch in Level.THREAT_CHARS:
 		var k := String(Level.THREAT_CHARS[ch])
-		if EnemyDefs.tall_mode(k) == "avoid":
-			tall[ch] = float(EnemyDefs.tall_need(k))
+		if EnemyDefs.tall_mode(k) != "":
+			tall[ch] = [float(EnemyDefs.tall_need(k)), ((EnemyDefs.DEFS[k] as Dictionary)["size"] as Vector2).x * 0.5]
 	var n := 0
 	var bad: Array = []
 	for f in DirAccess.get_files_at("res://scripts/maps"):
@@ -206,10 +208,15 @@ func _test_markers() -> void:
 				if not tall.has(row[c]):
 					continue
 				n += 1
-				var room: float = Level.room_above(c, float(r + 1) * TILE, tall[row[c]], solid, deck)
-				if room < float(tall[row[c]]):
-					bad.append("%s %s (%d, %d): %.1f px" % [f, row[c], c, r, room])
-	_check("znaczniki omijających na mapach (%d) mają nad stopami miejsce na model%s" % [n, (" — " + ", ".join(bad)) if not bad.is_empty() else ""], n > 0 and bad.is_empty())
+				var need: float = tall[row[c]][0]
+				var half: float = tall[row[c]][1]
+				var x := (float(c) + 0.5) * TILE
+				var room := need
+				for cc in range(int(floor((x - half) / TILE)), int(ceil((x + half) / TILE))):
+					room = minf(room, Level.room_above(cc, float(r + 1) * TILE, need, solid, deck))
+				if room < need:
+					bad.append("%s %s (%d, %d): %.1f px z %.0f" % [f, row[c], c, r, room, need])
+	_check("znaczniki wysokich na mapach (%d) mają nad stopami miejsce na model%s" % [n, (" — " + ", ".join(bad)) if not bad.is_empty() else ""], n > 20 and bad.is_empty())
 
 func _ceiling(dx: float, limit: float) -> float:
 	return minf(_room, limit) if dx > _from else limit

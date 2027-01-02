@@ -2438,6 +2438,7 @@ func _test_butcher() -> void:
 	r.active = true
 	r._beh.charge_cd = 0.0
 	r._beh.throw_cd = 0.0
+	_ground(r)
 	dummy.global_position = Vector2(x0 + 200.0, y)
 	check("Rzeźnik/szarża: cel 200 px na tym samym poziomie → zapowiedź 1,0 s (stan special, winding)", r._beh.tick_phase(0.016, dummy) and r._sp == 1 and r.winding and is_equal_approx(r._beh.sp_t, 1.0 * Difficulty.m("enemy_windup")), "sp=%d t=%.2f" % [r._sp, r._beh.sp_t])
 	r._beh.sp_t = 0.0
@@ -2839,6 +2840,7 @@ func _test_butcher_etap2() -> void:
 	r._alert = 0.0
 
 	# 2. Szarża: rozpęd `accel`, trafienie na promieniu `hit_r=18` (>16), odrzut `knock=260` i przejście w poślizg `sp=5` z `holds_facing`/`server_facing`
+	_ground(r)
 	r._beh.charge_cd = 0.0
 	r._beh.tick_phase(dt, dummy)
 	r._beh.sp_t = 0.0
@@ -3378,6 +3380,12 @@ func _spawn(kind: String, pos: Vector2) -> CharacterBody2D:
 	e._last_x = pos.x
 	return e
 
+## Wróg z wyłączoną fizyką, któremu test sam woła `tick_phase`, staje na podłodze (`is_on_floor`): szarżę zaczyna tylko z ziemi (1.7.1152).
+func _ground(e: CharacterBody2D) -> void:
+	e.velocity = Vector2(0.0, 30.0)
+	e.move_and_slide()
+	e.velocity = Vector2.ZERO
+
 ## Rzeźnik w szybie przy pompowni 1.2: stąd nie dojdzie pieszo do domu i może wyskoczyć; z podłogi pompowni dojdzie, więc półka dalej chroni gracza.
 ## Od 1.7.833 wyskakuje tak samo Wołek (szyb do drezyny — `_test_wolek_shaft`).
 func _test_butcher_pit() -> void:
@@ -3462,6 +3470,37 @@ func _test_low_step() -> void:
 			check("próg/%s: w pościgu na wprost wchodzi na cokół i idzie dalej w %s" % [k, "prawo" if dir > 0.0 else "lewo"],
 				(e.global_position.x - (x0 + 104.0)) * dir >= (-15.0 if k == "kaplan" else 10.0) and top < y - 15.0,
 				"%.1f s, %.0f px za środkiem cokołu, najwyżej %.0f px nad podłogą" % [t, (e.global_position.x - (x0 + 104.0)) * dir, y - top])
+			e.queue_free()
+			await get_tree().physics_frame
+	# szarża gotowa, gracz daleko za cokołem: zamach zaczyna się dopiero z ziemi albo z wierzchu cokołu. Do 1.7.1151 zaczynał go w locie nad progiem
+	# (promień rozbiegu szedł wtedy nad cokołem), opadał z powrotem przed cokół, wpadał w niego po kroku i ogłuszał się sam.
+	for k: String in ["wolek", "rzeznik"]:
+		for dir: float in [1.0, -1.0]:
+			var e := _spawn(k, Vector2(x0 + 104.0 - dir * 60.0, y))
+			player.global_position = Vector2(x0 + 104.0 + dir * 170.0, y)
+			await get_tree().physics_frame
+			e.omniscient = true
+			e.active = true
+			e._alert = 0.0
+			e._beh.charge_cd = 0.0
+			if e._beh.get("throw_cd") != null:
+				e._beh.throw_cd = 99.0
+				e._beh.boulder_cd = 99.0
+			var t := 0.0
+			var air := false
+			var stunned := false
+			var ran := false
+			while t < 6.0 and not stunned and (e.global_position.x - (x0 + 104.0)) * dir < 60.0:
+				var before: int = e._sp
+				var grounded: bool = e.is_on_floor()
+				await get_tree().physics_frame
+				t += get_physics_process_delta_time()
+				player._invuln = 99.0
+				air = air or (before == 0 and e._sp == 1 and not grounded)
+				ran = ran or e._sp == 2
+				stunned = e._sp == 4
+			check("próg/%s: szarża z cokołu w %s, nie w locie nad progiem ani w cokół" % [k, "prawo" if dir > 0.0 else "lewo"], ran and not air and not stunned,
+				"szarżował %s, zamach w locie %s, ogłuszony %s, po %.1f s %.0f px za środkiem cokołu" % [ran, air, stunned, t, (e.global_position.x - (x0 + 104.0)) * dir])
 			e.queue_free()
 			await get_tree().physics_frame
 	for n in [strip, step, wall, low, roof, prop]:

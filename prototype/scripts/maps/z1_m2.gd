@@ -13,6 +13,8 @@ extends RefCounted
 ## fundamentem pompy (221–222) i generatora 3 (240–242). Szarża o nie staje i ogłusza Rzeźnika, a gracz na nie wskakuje. Jedna beczka czeka za zachodnim
 ## cokołem, druga dwa kafle od śpiącego (235). Śpi 19 kafli od otwartej bramy, więc strzał do Skoczka pod jej daszkiem (217–219) go nie budzi.
 ## Do 1.7.1149 były tu dwie kondygnacje: pod kładką przy bramie Rzeźnik szedł zgięty, a piętro z generatorem 3 było półką poza jego zasięgiem.
+## Wołek podziemnej hali (184, 39) śpi cztery kafle za generatorem 2, na tyle daleko, że rozruch na stojąco go nie budzi (`wake_near` 70 px), a jego
+## skrzynie stoją za nim (od 1.7.1152): dawniej zagradzały mu drogę na zachód, skąd przychodzi drużyna.
 ## Układ „Drabina” (MAPS_PLAN.md §4, D1 od 1.7.543): cicha droga pod dziedzińcem — właz z desek `-` przed watahą (kol. 39–42), niski przepust
 ## (wiersze 28–29, 64 px pod watahą: tylko na kucaka, bo `wake_near` liczy odległość przez ziemię; porada „culvert”) i studnia stacji z podestami
 ## (kol. 60–65) wychodząca włazem przy drzwiach hali. Z dna studni deski `%` (66, 38) na podest nad komorą tunelu (kol. 67–70) i stopnie do toru.
@@ -172,7 +174,7 @@ const MAP := [
 	"############################################################bb====bbbbb###############################################################################Cb====bbbbbb===============bbbbbbbbbbbbb===============bbbb====bCCCCCCCC##################################################====bb##########",
 	"############################################################bbbbbbbbbbb########################################################################bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbCbbbbbbC##################################################bbbbbb##########",
 	"############################################################====bb%bbbb########################################################################bbbbbbbbbbb====bbbbbb====bbbbbbbbbbbbbbbbbbbb====bbbbbbbbbbbbbbb====bbbbbbbbbbC##################################################bb====##########",
-	"###################################################################====########################################################################bbubaubqbybbbbbabbbbubbTbbTbbbLbbbbbbGbbkkbWbbbbbbbbTbbbbabbXbbubbbbbbb+bbaubbC##################################################bbbbbb##########",
+	"###################################################################====########################################################################bbubaubqbybbbbbabbbbubbTbbTbbbLbbbbbbGbbbWbkkbbbbbbbTbbbbabbXbbubbbbbbb+bbaubbC##################################################bbbbbb##########",
 	"###################################################################bbbb###############################################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC==CCCCC##################################################====bb##########",
 	"############################################################bbbbbbb====bbbbbbbb###################################################bbbbbbbbbbbbbbbbbbbbb#################################################bbbbbbbbbbbbbbbbb#######################################################bbbbbb##########",
 	"############################################################bbbbbbbbbbbbbbbbbbb###################################################bbbbbbbbbbbbbbbbbbbbb#################################################bbbbbbbbbbbbb====#######################################################bb====##########",
