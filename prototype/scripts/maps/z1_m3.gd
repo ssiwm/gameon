@@ -2,13 +2,17 @@ extends RefCounted
 ## Misja 1.3 „Gniazdo" (GDD §9, Strefa I): zniszcz gniazda → matka (Żyła) → ekstrakcja.
 ## Dane mapy dla level.gd; legenda znaczników w level.gd. Rozmiar 192 × 44 kafli.
 ##
-## Układ: las + posterunek → arena z kładkami → Skład (hala z antresolą, dach, schody z rusztowań) →
+## Układ: las + posterunek → plac pod ciepłociągiem (od 1.7.1152 o kafel wyżej, Wołek i Rzeźnik mieszczą się pod nim wyprostowani; na kładki
+## wchodzi się z bloków w kol. 54 i 68) → Skład (hala z antresolą, dach, schody z rusztowań) →
 ## hala Żyły z przedsionkiem (od 1.7.552, `VEIN_ARENA`); pod całą mapą biegną podziemia (sale i niskie tunele) połączone trzema szybami.
 ## Ewakuacja: zachodni skraj (jedyne „E" od 1.7.551 — wschodnie, przy tartaku, nigdy nie było wybierane,
 ## bo ekstrakcja bierze wyjście najdalsze od drużyny, a ta stoi wtedy przy bossie).
 ## Cel poboczny (od 1.7.551): dwie skrytki „H" poza główną trasą (szyb 1 w dół, szyb 3 w górę) —
 ## antresola Składu i ślepa wschodnia sala podziemi pod tartakiem. Wyjście z szybu 3: sucha półka
-## (kol. 158–159) zamiast wody, Podsłuchacz cofnięty do wschodniego końca Składu (kol. 140).
+## (kol. 158–159) zamiast wody, Podsłuchacz cofnięty do wschodniego końca Składu
+## (kol. 137, od 1.7.1152 nie pod kładką przy bramie).
+## Skrzynia Wołka stoi za nim, a nie od zachodu, skąd przychodzi drużyna (od 1.7.1152): cel dalszy niż 220 px jest poza zasięgiem jego rzutu,
+## a skrzyni na swojej drodze nie przejdzie, więc stał za nią i dawał się rozstrzelać. Beczka z placu leży z tego samego powodu na ciepłociągu.
 
 const Weapons := preload("res://scripts/weapons.gd")
 
@@ -62,7 +66,7 @@ const DIG_ZONES := [[187, 31, 190, 39, "rock", 1301, 0.22, {"tape": "m3_dig", "r
 ## Pomosty pod gołym niebem z historii miejsca (`step3d.gd`, STEPS_PLAN.md S2): plac — ciepłociąg na wspornikach Γ z kładką z desek
 ## (każdy pomost to pętla kompensacyjna nad drogą, magistrala za placem); przy budynkach — narośl Żyły wylewająca się z okien piętra.
 const STEPS := [
-	{"kind": "heat", "decks": [[24, 44], [22, 48], [20, 58], [24, 56], [22, 62], [24, 70], [22, 76]]},
+	{"kind": "heat", "decks": [[23, 44], [21, 48], [19, 58], [23, 57], [21, 62], [23, 71], [21, 76]]},
 	{"kind": "vein", "decks": [[20, 108], [22, 105], [24, 103]]},
 	{"kind": "vein", "decks": [[20, 143], [22, 146], [24, 148]]},
 ]
@@ -99,7 +103,7 @@ const FRONT := [
 	{"set": "tunnel", "c0": 171, "c1": 191, "r0": 30, "r1": 40, "shell": true, "skin": true},    # ślepa wschodnia sala pod tartakiem z końcową ścianą (skrytka — cel poboczny)
 	# las z podłożem (F3) na powierzchni poza przekrojami posterunku i Składu: skraj lasu przy starcie, arena z kładkami, tartak nad stawem
 	{"set": "forest", "c0": 2, "c1": 17, "r0": 0, "r1": 26},
-	{"set": "forest", "c0": 38, "c1": 111, "r0": 0, "r1": 26, "skip": [[46, 86], [101, 111]]},   # STEPS_PLAN.md S2: bez pni przed pomostami placu i przy budynku (dół korony 6,5–8 m, pomosty do 7,9 m nad placem)
+	{"set": "forest", "c0": 38, "c1": 111, "r0": 0, "r1": 26, "skip": [[46, 86], [101, 111]]},   # STEPS_PLAN.md S2: bez pni przed pomostami placu i przy budynku (dół korony 6,5–8 m, pomosty do 9,2 m nad placem)
 	{"set": "forest", "c0": 143, "c1": 163, "r0": 0, "r1": 26, "skip": [[143, 154]]},
 	# hala Żyły (VEIN_PLAN.md §6.1): przekrój, bez lasu przed areną; budynek 3D z blachy na stalowym szkielecie (`building3d.gd` "shed"),
 	# ściana wschodnia na skraju mapy (kol. 190), ściana tylna na całej wysokości (wnętrze bez tła `b`), słupy przy ścianie tylnej w osiach
@@ -155,13 +159,13 @@ const MAP := [
 	"##.............................................................................................................................................................w....M........w.......w........##",
 	"##.......................................................................................................................P..MM..T..M...........................w....M........w.......w........##",
 	"##..............................................................................................................CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC................w....M------..w.......w...-----##",
-	"##..............................................................................................................|bbbbbbbbbbbbbbbbbbbbbbbbbbbbb|................w....M........w.......w........##",
-	"##........................................................=========.........................................----|bbbbbbbbbbbbbbbbbJbbbbbbbbbbb|----............w....M........----------.......##",
-	"##................CCCCCCCCCCCCCCCCCCC.............................T...k.........................................CbbbbbbbbbbgbbbHbbbbbbbbbbbbbbC................w....M........w.......w........##",
-	"##................CbbbbbbbbbbbbbbbbbC...........=========.....===========...=========....................----....bb=========================bb....----.........w....M-------.w.......w.-------##",
-	"##................CbbbbbbbbbbbbbbbbbC............................................................................bbbbbbbbbbbbbbbbbbbbbbbbbbbbb.................w.............w.......w........##",
-	"##................bbbbbbbbbbbbbbbbbb........=========...===========...===========......................----......====bbbbbbbbbbbbbbbbbbbbb====......----.......w.....---.....w.......w.....---##",
-	"##.ESg.S..........bbbbkkobTbTbTbbNbb.u......a.....L...M..ok.W.a....u..X...M.......TaT...u..............k....kko..bYbbbTbbTbbuTbabbbkbWbbbbbbPb....o...k........wgay..........w...BN..w........##",
+	"##........................................................=========.............................................|bbbbbbbbbbbbbbbbbbbbbbbbbbbbb|................w....M........w.......w........##",
+	"##................................................................T...k.....................................----|bbbbbbbbbbbbbbbbbJbbbbbbbbbbb|----............w....M........----------.......##",
+	"##................CCCCCCCCCCCCCCCCCCC...........=========.....===========...=========...........................CbbbbbbbbbbgbbbHbbbbbbbbbbbbbbC................w....M........w.......w........##",
+	"##................CbbbbbbbbbbbbbbbbbC......................o.............................................----....bb=========================bb....----.........w....M-------.w.......w.-------##",
+	"##................CbbbbbbbbbbbbbbbbbC.......=========....==========....==========................................bbbbbbbbbbbbbbbbbbbbbbbbbbbbb.................w.............w.......w........##",
+	"##................bbbbbbbbbbbbbbbbbb...................................................................----......====bbbbbbbbbbbbbbbbbbbbbb===......----.......w.....---.....w.......w.....---##",
+	"##.ESg.S..........bbbbkkobTbTbTbbNbb.u......a.....L...M.....W.ak...uM.X...........TaT...u..............k....kko..bYbbbTbbTbbuTbabbbWbkbbbPbbbb....o...k........wgay..........w...BN..w........##",
 	"##############mmm#CCCCCCCCCCCCCCCCCCCCbbbbbbCCCCCCCCCCOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC~~CbbbbbbCCCCCCCCCCCCCCCCCOOOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCbbbbbbCC~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##",
 	"###############################CbbbbbCbbbbbbCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC~~CbbbbbbCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCbbbbbbCC~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##",
 	"###############################Cbbbbbb======CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC~~C======CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC======CC~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##",
@@ -175,7 +179,7 @@ const MAP := [
 	"######bbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbb#####bbbbbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbbb=======bbbbbbbbbbbbb=======bbbbbbbbbbbbbb====bbbbbbbbbbbbbbbbb=======bbbbb#####",
 	"######bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#####bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbJbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#####",
 	"######bb===bbbbbbMMbbbbbbbbb===bbbbbbb====bbbbbbbbJbbbb#####bbbbb===bbbbbbbMMbbbbbbbb===bbbbbbb====bbbbbJbbbbbb===bbbbbbbbbbMMbbbbbbbbbbbbb===bbbbbbbbbb====bbbbbbbbbbbbbbbbb===MMbbbbbbbbb#####",
-	"######bbbbbbbbbbbMMTbbbbbbbabbb%ubbbbbbbbbbbbb:bbbbbbbb#####buybabbbTbLbbbbMMbbbbbbbWbkbbbbbYbbbbbbbbbbbbubbybabbbbbTbbbbbbbMMbbLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbubbbbabbbMMbbbbTbbbb#####",
+	"######bbbbbbbbbbbMMTbbbbbbbabbb%ubbbbbbbbbbbbb:bbbbbbbb#####buybabbbTbLbbbbMMbbbWbbbbbkbbbbbYbbbbbbbbbbbbubbybabbbbbTbbbbbbbMMbbLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbubbbbabbbMMbbbbTbbbb#####",
 	"####################mmmmmm##################################CCCCCCCCCCCCCCCCCCOOOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCOOOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",
 	"############################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",
 	"############################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",

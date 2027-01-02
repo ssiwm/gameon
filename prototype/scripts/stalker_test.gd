@@ -838,7 +838,8 @@ func _walk_neighbour(e: Climb.Plan) -> Vector2:
 	return Vector2.INF
 
 ## Pełny kubełek równowagi (ST3.5) w trakcie krawędzi: oderwany od podłoża kończy ruch i klęka dopiero u celu, a póki stoi na starcie — klęka od
-## razu tam, gdzie stoi, i po chwili przechodzi krawędź od początku. Nigdy nie klęczy w powietrzu ani z dłońmi na rancie.
+## razu tam, gdzie stoi (także na dojściu po ziemi przed szerszą krawędzią, `Plan.x0`), i po chwili przechodzi krawędź od początku. Nigdy nie
+## klęczy w powietrzu ani z dłońmi na rancie.
 func _measure_edge_hits(edges: Dictionary) -> void:
 	for row: Array in [[Climb.Move.LEAP, true], [Climb.Move.LOWER, true], [Climb.Move.MANTLE, true], [Climb.Move.MANTLE, false]]:
 		var e: Climb.Plan = edges.get(row[0])
@@ -868,7 +869,7 @@ func _measure_edge_hits(edges: Dictionary) -> void:
 		check("pełny kubełek %s (%s): klęka po %d klatkach, %.1f px od %s, %.1f s bez ruchu %s, z krawędzią w toku %d klatek, kończy %.1f px od celu (krawędź %s)" % [
 			"po oderwaniu" if off else "jeszcze na podłożu", Climb.MOVE_NAMES[row[0]], wait, at.distance_to(stands), "celu" if off else "startu",
 			Stalker.COWER_TIME - 0.1, still, int(st["hang"]), stalker.global_position.distance_to(e.to), "ta sama" if int(stalker._edge_n) == n else "od nowa"],
-			started and still and int(st["hang"]) == 0 and at.distance_to(stands) < (0.01 if off else 1.0) and absf(at.y - stands.y) < 0.01 \
+			started and still and int(st["hang"]) == 0 and at.distance_to(stands) < (0.01 if off else 1.0 + e.x0) and absf(at.y - stands.y) < 0.01 \
 			and (int(stalker._edge_n) == n) == off and (off or wait <= 2) \
 			and stalker.global_position.distance_to(e.to) < 0.01)
 		await _frames(0.05)

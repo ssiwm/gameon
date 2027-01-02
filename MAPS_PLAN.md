@@ -11,6 +11,7 @@ Podstawa: analiza map (lokalnie, poza repo: rzuty map z upadkami, `stats.json`) 
 **Decyzje użytkownika:**
 - **1.3 The Nest zostaje bez zmian** („najlepsza mapa”). Nie ruszamy areny Żyły, kolejności gniazd ani domu Stalkera.
   (2026-11-11: po analizie §5 użytkownik zlecił poprawki P0 + skrytki — arena, kolejność gniazd i dom Stalkera nadal bez zmian.)
+  (2027-01-01: użytkownik przyjął podniesienie ciepłociągu na placu i odsunięcie trzech wrogów od niskich kładek, 1.7.1152 — `STEPS_PLAN.md` S2.)
 - B1: na razie tylko diagnoza HP (§3), bez zmian.
 - Do zrobienia: **1.1** (wielkość, konsekwencja hałasu, zadanie skradania) i **pomiar tras** (§2).
 
@@ -309,7 +310,7 @@ cicha droga może skrócić misję poniżej 8 minut; żwir strefy wydobycia (kol
 **Zmiany 1.7.551:**
 1. **Odrodzenie przy ostatnim zniszczonym gnieździe** (`mission._on_nest_destroyed` → `deliver_spawn`, jak generator w 1.2); w walce nadal przy arenie (punkt kontrolny), wipe w fazie celu — od startu.
 2. **Dalekie plucie Żyły:** gdy przez `IDLE_FAR` = 3 s nikt nie stoi w zasięgu macki, ogona ani zwykłego plucia (300 px), cel plucia szuka do `SPIT_RANGE_FAR` = 460 px. Po każdym pluciu paszcza otwiera się jak zwykle, więc strzelający z daleka mają okno. Ryk z otwartą paszczą (wariant z analizy) odrzucony: dawałby obrażenia za darmo.
-3. **Wylot szybu 3:** sucha półka z betonu w kol. 158–159 (w. 26–29) zamiast wody tuż przy krawędzi; Podsłuchacz z kol. 147 przeniesiony na wschodni koniec Składu (kol. 140) — słuch 170 px kończy się przed krawędzią szybu (176 px), wzrok 240 px przed wschodnim wyjściem z wody (288 px).
+3. **Wylot szybu 3:** sucha półka z betonu w kol. 158–159 (w. 26–29) zamiast wody tuż przy krawędzi; Podsłuchacz z kol. 147 przeniesiony na wschodni koniec Składu (kol. 140, od 1.7.1152 kol. 137: spod kładki przy bramie) — słuch 170 px kończy się przed krawędzią szybu (176 px), wzrok 240 px przed wschodnim wyjściem z wody (288 px).
 4. **Bez martwego `E` kol. 188** — jedyne wyjście na zachodnim skraju.
 5. **Cel poboczny: dwie skrytki `H`** (jak 1.1) — antresola Składu (kol. 127, w. 21; objazd z N2 do N3 +1247 px, ok. 13 s marszu, obok Podsłuchacza) i ślepa wschodnia sala podziemi pod tartakiem (kol. 184, w. 33; objazd z N3 do N4 +1045 px, ok. 11 s). Obie dają premię, XP i próbkę za cel poboczny; pieczątka na ekranie wyniku po pieczątce Żyły. Restart od punktu kontrolnego bossa nie przywraca znalezionych skrytek (`level.clear_pickups(true)`).
 

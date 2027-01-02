@@ -44,6 +44,8 @@ Kafle, na których da się stać (grunt + 2 wolne kafle nad nim, jak w `nav.gd`)
 
 Znaczniki wrogów **już dziś stojące w niskim miejscu** (1.3, pod kratami placu, prześwit 28 px): Wołek (kol. 60, rz. 25), Podsłuchacz (140, 25)
 i dom Stalkera `X` (70, 25) — ten ostatni zostaje, Stalker przenika kratę. Rzeźnik w 1.2 (228, 25) ma 48 px, niskie miejsce 7 kafli dalej.
+(Stan z tego przeglądu. Od 1.7.1150 pompownia 1.2 nie ma niskich miejsc na drodze Rzeźnika, a od 1.7.1152 żaden wysoki wróg nie śpi pod niskim
+stropem — pilnuje tego `test_headroom.gd`.)
 
 ### 1c. Obserwacje
 
