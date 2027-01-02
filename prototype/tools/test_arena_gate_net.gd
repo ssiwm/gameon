@@ -169,6 +169,8 @@ func _late() -> void:
 	_check(await _until(_closed, 10.0), "zastaję kratę opuszczoną")
 	_check(_g.lift == 0.0 and _g._still and not _g._shape.disabled, "od razu leży na progu")
 	_check(not _heard("gate_fall") and not _heard("gate_slam"), "bez huku z przeszłości")
+	for _i in 2:                                          # stan kraty przychodzi z sieci w tej samej klatce, a fizyka widzi jej nowe miejsce od następnego kroku
+		await physics_frame
 	_check(_me.test_move(Transform2D(0.0, Vector2(_g.global_position.x - 20.0, _g.sill() - 1.0)), Vector2(30.0, 0.0)), "nie wejdę do hali")
 	_ack(1)
 	_check(await _until(_open, 20.0), "host mnie widzi: krata idzie w górę")
