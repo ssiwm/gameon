@@ -1,9 +1,9 @@
 extends SceneTree
 ## godot --headless --path prototype -s tools/test_enemy_ragdoll.gd [-- --verbose] [--kinds=rzeznik,wolek]
-## --kinds: tylko budowa ciała, ściana i krawędź tych gatunków (przy pracy nad jednym wrogiem); bez niego cały zestaw.
+## --kinds: tylko budowa ciała, ściana, oparcie o stopień i krawędź tych gatunków (przy pracy nad jednym wrogiem); bez niego cały zestaw.
 ## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 13 gatunków bez Stalkera i Żyły, fizyka tułowia i kończyn,
-## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), stos
-## dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
+## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), zwłoki oparte
+## o stopień i ścianę na ziemi, a nie na własnej tkaninie, stos dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
 ## organizmów, animowana śmierć Żyły (własny szkielet) i koszt klatki. Tłum: limit ciał w ruchu (`Space.max_active`) i spóźniony ragdoll dołączający w locie bez skoku kości.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
@@ -14,6 +14,13 @@ const PILE_TOL := 0.035         ## m: nakładanie kul cząstek dwóch zwłok
 const EDGE_TOL := 0.05          ## m: skóra najwyżej tyle pod podporą przy krawędzi (pomost, stopień, dolny grunt)
 const EDGE_LIE := 1.0           ## m: środek tułowia zwłok na dolnym gruncie najwyżej tyle nad nim
 const EDGE_KINDS := ["kaplan", "slepiec", "wolek", "rzeznik", "podsluchacz", "mimik", "zerca"]
+## Wrogowie z tkaniną na sprężynach (SPEC `skirt`) i pełnym ciałem → upadki, które opierają ich o stopień po prawej: [strona strzału, patrzy w lewo].
+const PROP_KINDS := {"rzeznik": [[1.0, false], [-1.0, false]], "kaplan": [[-1.0, false], [-1.0, true]], "wolek": [[1.0, false], [-1.0, false]]}
+const PROP_HALF := 13.0         ## px: od osi wroga do stopnia, zanim zginie (pół hitboxa), plus odstęp
+const PROP_UP := {"rzeznik": 0.05, "kaplan": 0.2, "wolek": 0.05}      ## m: najwyżej tyle nad ziemią najniższa skóra opartych zwłok (Kapłan leży na
+                                ## szacie, na równym do 0,12 m nad ziemią; dawniej 0,43, 1,16 i 0,15)…
+const PROP_LEG := 0.4           ## …najwyżej tyle najniższy punkt każdej nogi (Wołek na równym gruncie 0,26; dawniej Rzeźnik 0,54, Kapłan 1,22)…
+const PROP_DEEP := 0.08         ## …i najwyżej tyle tkanina pod ziemią (przepaska Wołka przy biodrach 0,04)
 var failures := 0
 var verbose := false
 var kinds := PackedStringArray()              ## `--kinds=`: tylko te gatunki, bez stosu, tłumu i limitów
@@ -203,6 +210,7 @@ func _run() -> void:
 		check(e._ragdoll == null, kind + " reset")
 		e.free()
 	_walls()
+	_propped()
 	_bare_mole()
 	if not kinds.is_empty():
 		_edge()
@@ -496,6 +504,76 @@ func _walls() -> void:
 		check(worst <= WALL_TOL, kind + " skin in wall %.3f m" % worst)
 		if free_worst > 0.1:
 			check(free_worst > worst + 0.05 and wall_hits > 0, kind + " wall collision changes the fall (%.3f vs %.3f)" % [worst, free_worst])
+
+## Równy grunt i stopień `rows` kafli wysokości od x = 32 px w prawo.
+class Kerb:
+	var rows := 1
+	func shape(c: int, r: int) -> float:
+		return 1.0 if r >= 0 or c >= 2 and r >= -rows else 0.0
+
+## Zwłoki wroga z tkaniną oparte o stopień (1 kafel) i o ścianę (2 kafle): ciało leży na ziemi, a nie na rąbku fartucha, szaty albo przepaski,
+## tkanina kładzie się na podłodze, a nie pod nią, a nogi nie wiszą w powietrzu. Rąbek wciśnięty pod kolana trzymał Rzeźnika do 0,46 m,
+## a Kapłana do 1,2 m nad ziemią, a nogi zastygały, zanim opadły.
+func _propped() -> void:
+	for kind: String in PROP_KINDS:
+		if not _picked(kind):
+			continue
+		var cloth := String(Enemy.SPEC[kind]["skirt"]["name"]) + "_"
+		for rows in [1, 2]:
+			var high := 0.0                              # najwyżej nad ziemią najniższa skóra ciała…
+			var deep := INF                              # …najgłębiej tkanina…
+			var leg := 0.0                               # …i najwyżej najniższy punkt nogi od kolana w dół
+			var late := 0.0
+			var at := ""
+			var kerb := Kerb.new()
+			kerb.rows = rows
+			for gap: float in [0.5, 4.0, 11.0]:
+				for fall: Array in PROP_KINDS[kind]:
+					for seed_ in [11, 12]:
+						var space := Ragdoll.Space.new()
+						space.cells = Callable(kerb, "shape")
+						var e := _spawn(kind, (32.0 - gap - PROP_HALF) * PX, space)
+						e.life_seed = seed_
+						for f in 20:
+							e.pose(DT, "idle", fall[1], Color.WHITE)
+						e.die(fall[0])
+						for f in int(5.0 / DT):
+							e.pose(DT, "death", fall[1], Color.WHITE)
+							if e._death_rest:
+								break
+						var label := "%s %d-tile step, gap %.1f, side %+d, flip %s, seed %d" % [kind, rows, gap, fall[0], fall[1], seed_]
+						check(e._death_rest and int(e._ragdoll.contacts["wall"]) > 0, label + " leans on the step and rests")
+						var poses := {}
+						var tr := e._sk.global_transform
+						var mains := e._hull_mains()
+						var body := INF
+						var hem := INF
+						var legs := {"Left": INF, "Right": INF}
+						for i in e._hull.size():
+							if i < e._weapon_skin.size() and e._weapon_skin[i] == 1:
+								continue
+							var y: float = (tr * e._hull_point(e._hull[i], poses)).y
+							var bone := String(e._sk.get_bone_name(mains[i])).trim_prefix("mixamorig_")
+							if bone.begins_with(cloth):
+								hem = minf(hem, y)
+								continue
+							body = minf(body, y)
+							for k: String in legs:
+								if bone in [k + "Leg", k + "Foot", k + "ToeBase"]:
+									legs[k] = minf(float(legs[k]), y)
+						if verbose:
+							print("   %s: body %.3f m, cloth %.3f m, legs %.2f %.2f m, rest %.2f s" % [label, body, hem, legs["Left"], legs["Right"], e._dead_t - e._calm_t()])
+						late = maxf(late, e._dead_t - e._calm_t())
+						if body > high:
+							high = body
+							at = label
+						deep = minf(deep, hem)
+						leg = maxf(leg, float(legs.values().max()))
+						e.free()
+			print("%s propped at %d tile(s): body %.3f m over ground (%s), cloth %.3f m, each leg to %.2f m, rests up to %.2f s after the fall" % [kind, rows, high, at, deep, leg, late])
+			check(high < float(PROP_UP[kind]), "%s propped at %d tile(s) lies on the ground, not on its cloth (%.3f m)" % [kind, rows, high])
+			check(leg < PROP_LEG, "%s propped at %d tile(s): no leg hangs in the air (%.2f m)" % [kind, rows, leg])
+			check(deep > -PROP_DEEP, "%s propped at %d tile(s): cloth on the floor, not under it (%.3f m)" % [kind, rows, deep])
 
 ## Drugie ciało pada na pierwsze, uśpione: kule cząstek się nie przenikają, tułów leży wyżej niż na gołym gruncie. Pierwsze leży tam,
 ## gdzie drugie upadłoby samo (próba na gołym gruncie, także w głąb sceny — zwłoki padają na bok), a drugie stoi jak w grze, w płaszczyźnie gry.
