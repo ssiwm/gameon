@@ -2423,9 +2423,9 @@ func _test_squeeze() -> void:
 func _test_butcher() -> void:
 	var Defs := load("res://scripts/enemy_defs.gd")
 	var cfg: Dictionary = Defs.DEFS["rzeznik"]
-	check("Rzeźnik/dane: 400 HP, elita, pancerz 4, szarża 1,0 s zapowiedzi / 1,4 s / ×3,2 / przerwa 9 s, bez rzutów, łamie barykady, odporny na ogłuszenie",
+	check("Rzeźnik/dane: 400 HP, elita, pancerz 4, szarża 1,0 s zapowiedzi / 1,4 s i co najmniej 288 px / ×3,2 / przerwa 9 s, bez rzutów, łamie barykady, odporny na ogłuszenie",
 		float(cfg["hp"]) == 400.0 and bool(cfg["elite"]) and float(cfg["armor"]) == 4.0 and cfg["behavior"] == "bruiser" and not bool(cfg["throws"]) and bool(cfg["breaks_barricades"]) and bool(cfg["stun_resist"])
-		and is_equal_approx(float(cfg["charge"]["windup"]), 1.0) and is_equal_approx(float(cfg["charge"]["time"]), 1.4) and is_equal_approx(float(cfg["charge"]["mult"]), 3.2) and is_equal_approx(float(cfg["charge"]["cd"]), 9.0) and Defs.elite_kinds().has("rzeznik"))
+		and is_equal_approx(float(cfg["charge"]["windup"]), 1.0) and is_equal_approx(float(cfg["charge"]["time"]), 1.4) and is_equal_approx(float(cfg["charge"]["run"]), 288.0) and is_equal_approx(float(cfg["charge"]["mult"]), 3.2) and is_equal_approx(float(cfg["charge"]["cd"]), 9.0) and Defs.elite_kinds().has("rzeznik"))
 	var y := -16000.0
 	var strip := _floor(FAR_X + 30000.0, FAR_X + 30900.0, y)
 	var x0 := FAR_X + 30100.0
@@ -2444,8 +2444,8 @@ func _test_butcher() -> void:
 	r._beh.sp_t = 0.0
 	r._beh.tick_phase(0.016, dummy)
 	var speed_expect: float = 60.0 * Difficulty.m("enemy_speed") * 3.2
-	var dur_expect: float = 1.4 + 0.28 * (1.0 - Bruiser.CHARGE_START) * 0.5
-	check("Rzeźnik/szarża: po zapowiedzi pędzi 1,4 s (+ kompensacja rozpędu) z prędkością ×3,2 (dane `charge`, nie stałe Wołka)", r._sp == 2 and is_equal_approx(r._beh.sp_t, dur_expect), "sp=%d t=%.3f vs %.3f" % [r._sp, r._beh.sp_t, dur_expect])
+	var dur_expect: float = maxf(1.4, 288.0 / speed_expect) + 0.28 * (1.0 - Bruiser.CHARGE_START) * 0.5
+	check("Rzeźnik/szarża: po zapowiedzi pędzi 1,4 s, a wolniejszy tyle, żeby przebiec 288 px (+ kompensacja rozpędu), z prędkością ×3,2 (dane `charge`, nie stałe Wołka)", r._sp == 2 and is_equal_approx(r._beh.sp_t, dur_expect), "sp=%d t=%.3f vs %.3f" % [r._sp, r._beh.sp_t, dur_expect])
 	r._beh.charge_t = 0.5
 	r._beh.tick_phase(0.016, dummy)
 	check("Rzeźnik/szarża: prędkość w szarży po rozpędzie = prędkość × mnożnik trudności × 3,2", absf(r.velocity.x - speed_expect) < 0.01, "%.1f vs %.1f" % [r.velocity.x, speed_expect])
@@ -3561,6 +3561,35 @@ func _test_butcher_arena() -> void:
 			"sp=%d, %.1f px od lica cokołu" % [br._sp, absf(face - br.global_position.x)])
 		br.queue_free()
 		await get_tree().physics_frame
+	# cały tor na każdym poziomie trudności, spod przeciwnego cokołu i z jego szczytu: na łatwym Rzeźnik jest wolniejszy i do 1.7.1152 stawał przed cokołem
+	var level0: int = Difficulty.level
+	for lv: int in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.set_level(lv)
+		var west: float = (spot.call(222, 25) as Vector2).x + 8.0       # lica cokołów od strony toru
+		var east: float = (spot.call(240, 25) as Vector2).x - 8.0
+		var runs: Array = []                                           # [Rzeźnik, lico, o które ma stanąć, skąd rusza]
+		for from: Array in [[Vector2(west + 13.5, (spot.call(223, 25) as Vector2).y), 1.0, "spod zachodniego"], [spot.call(222, 24), 1.0, "z zachodniego"],
+				[Vector2(east - 13.5, (spot.call(239, 25) as Vector2).y), -1.0, "spod wschodniego"], [spot.call(241, 24), -1.0, "ze wschodniego"]]:
+			var br := _spawn("rzeznik", from[0])
+			br.active = true
+			br._sp = 1                                                 # koniec zapowiedzi: czas szarży liczy gra, nie test
+			br._beh.sp_t = 0.05
+			br._beh.sp_dir = from[1]
+			br._beh.charge_hit = true
+			runs.append([br, east if float(from[1]) > 0.0 else west, from[2]])
+		var short: Array = []
+		for i in 150:
+			await get_tree().physics_frame
+			if runs.all(func(r: Array) -> bool: return r[0]._sp in [0, 4, 5]):
+				break
+		for r: Array in runs:
+			var off := absf(float(r[1]) - (r[0] as Node2D).global_position.x)
+			if r[0]._sp != 4 or off > 18.0:
+				short.append("%s: stan %d, %.0f px od lica" % [r[2], r[0]._sp, off])
+			r[0].queue_free()
+		check("arena: poziom %s — szarża przez cały tor, spod cokołu i z jego szczytu, kończy się na drugim cokole i ogłusza Rzeźnika" % ["łatwy", "normalny", "trudny"][lv], short.is_empty(), str(short))
+		await get_tree().physics_frame
+	Difficulty.set_level(level0)
 	# pościg: przez wschodni cokół do gracza przy bramie (bije go już z cokołu, kafel wyżej) i z powrotem na tor
 	for case: Array in [[[235, 25], [244, 25], "na wschodni cokół do gracza przy bramie"], [[244, 25], [232, 25], "od bramy przez cokół z powrotem na tor"]]:
 		var to: Vector2 = spot.call(case[1][0], case[1][1])
